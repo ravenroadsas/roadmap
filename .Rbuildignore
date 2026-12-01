@@ -3,3 +3,5 @@
 ^README\.md$
 ^\.git$
 ^data$
+^editor_app\.R$
+^skills$

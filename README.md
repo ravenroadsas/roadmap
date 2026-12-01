@@ -1,93 +1,131 @@
-# Digital Transformation Roadmap 2026–2029
+# Transformation Roadmap 2026–2029 · v3 · digital maturity
 
-Interactive roadmap built on one value chain: **each process has results** (KPIs and milestones, the two kinds of tangible outcome) that generate value; **each result explicitly requires N enablers**; enablers may need other enablers first (foundations). Includes a sensitivity analysis on cost, value and time.
+**Investment builds enablers. Enablers and each process's digital maturity target make milestones possible. Milestones move metrics up their impact curve. Metrics create value.**
+
+v3 (branch `claude/roadmap-v3-maturity`) builds on v2 (`claude/roadmap-v2`): every process has a current and a target digital maturity, from **M1 Manual** to **M5 Adaptive**. Changing a target changes which milestones are pursued, which enablers must be built, and how much of each metric's impact is reached.
 
 ```
-PROCESS ──has──► RESULT (KPI | milestone) ──requires (weight)──► ENABLER ──requires──► ENABLER (foundation)
-   ▲                 │ due date, value $M/yr                         │ cost, staff, start → go-live
-   └──── value ──────┘
+                 PROCESSES (current → target M)
+                          │
+INVESTMENT → ENABLERS ────┴──► MILESTONES ──► METRICS ──impact curve──► VALUE
+             (level M,          (level M,     (baseline → target at M5,
+              in concepts)       due date)     % of impact vs M)
 ```
 
-> **Status:** Shiny app v0.1 built as the R package `dtroadmap` (see below). `mockup/index.html` keeps the approved HTML prototype as the design reference.
+| Level | Name | Key trait |
+|---|---|---|
+| M1 | Manual | Dependence on human intervention |
+| M2 | Assisted | Digital support to execution |
+| M3 | Integrated | End-to-end integration and traceability |
+| M4 | Automated | Automation and data-driven decisions |
+| M5 | Adaptive | Anticipation, adaptability and continuous optimisation |
 
-## What the app shows
+## Views
 
-| Tab | Purpose |
+| View | What it answers |
 |---|---|
-| **Overview** | Portfolio summary: headline figures, indicators (cost mix, share spent on foundations, peak spend and manpower, first value, scope, late results, late dependencies), value vs allocated cost per process with owner, KPIs, milestones and late results, cost per enabler split into capex / people / opex, value for money per enabler, spend per year by enabler group, internal vs partner manpower per year. |
-| **Roadmap** | Timeline: results lanes per process (KPIs ●, milestones ◆ at their due date; late ones in red with a line to their ready date) above the enabler Gantt with dependency arrows. Value chain: Infra → Data → People → Digital → Results → Processes. Click a result to highlight the enablers it requires and their foundations, with due vs ready date, allocated cost, value, NPV and ROI. Click an enabler to see what it requires and what it unlocks. |
-| **Sensitivity** | Sliders for the config assumptions. Shows the annual cost/value profile against the base case, an NPV tornado (each lever at low/high), value by result, and ready vs due date per result. Time box: uniform extra resources, or back-calculate the resources needed for every result to meet its due date (or a common target date). |
-| **Data model** | The proposed lightweight schema. |
-| **Glossary** | Definitions of every element (process, result, KPI, milestone, value, enabler, foundation and the computed terms), a concept diagram, and a live tree that follows any result from its foundations through its required enablers to its value, with the cost allocated to it at each step. |
+| **Scenario** | What if: the **maturity target of each process** (M1–M5; levels below today are greyed out), adoption time, oil price, cost multiplier, acceleration. Headline and cumulative net value against the base case; by process, the change in milestones, value, cost and NPV; which enablers come in or drop out. The other views follow this scenario. Under the chart, **export detail** downloads an audit workbook (see below). |
+| **Frontier** | Which combination of targets is worth pursuing. Every combination is evaluated (each process from its current level to M5) and plotted against investment, with **NPV or ROI** on the vertical axis. NPV frontier: the highest NPV for each investment. ROI frontier: the best ROI for investing at least that much (the cheapest portfolios always have the best ratio, so this shows how return dilutes as the programme grows). Pick a portfolio and apply it to the Scenario view. |
+| **Roadmap** | What, when, for what value, for the scenario's targets. Chronogram: per process, its maturity over time and its milestones (numbered by level, red when late), above the enablers by group › concept. Value chain: Foundations → Enablers → Milestones → Metrics → Processes; selecting an item draws its whole chain, with foundations shown lighter. |
+| **Resources** | What the scenario needs each year: cash (capex, internal team, SMEs, partners, opex) and people (internal dedicated team, part-time SMEs as FTE-equivalent, partners), with peaks, a year-by-year table and FTE-years by concept. |
+| **Method** | How it works: the logic diagram, the M1–M5 levels and how to assess a process, the impact curves, definitions, and the data workbook (download, template). |
 
-Roadmap filters (process, process owner, result type, enabler group, search) drive the timeline, value chain, results list and the headline figures above them. Everything is visible to every user.
+## Calculation
 
-## Lightweight data model
+- **Scope**: a milestone is pursued when its process's target is at or above the milestone's level. Unticked processes in the Roadmap scope stay at their current level.
+- **Investment**: the enablers that the pursued milestones require, with their foundations. `per_process` enablers scale with the processes that need them: (needing / served) ^ scalability.
+- **Enabler level**: the maturity an enabler enables. It is checked, not used to add cost: an enabler of a higher level than a milestone that requires it is flagged in the Method view (level checks).
+- **Ready date**: a milestone is ready when its last enabler or foundation goes live; late when after the end of its due month. A process reaches level L when its milestones up to L are ready (a level with no milestone of its own is reached with the next one up).
+- **Metric value**: a metric climbs its impact curve through the levels of the milestones linked to it. Each step adds (curve(L) − curve(previous)) / (curve(M5) − curve(current)) of `value_musd`, ramped linearly over the adoption time from the date the step is reached, × realisation × driver (oil price or FTE cost vs base). `value_musd` is the annual value of going from the current level to M5.
+- **Impact curves** (sheet `curve`, % of impact at M1…M5; editable): *Diminishing returns* 0-45-75-92-100 (production), *Threshold* 0-5-15-55-100 (man-hours), *Linear*, *S-curve* 0-10-45-85-100 (cycle times, NPT).
+- **Cost / year**: capex over the build, concept people during the build, opex from go-live; all × cost multiplier. People: internal team × FTE cost; part-time SMEs × FTE cost × `sme_cost_factor` (config, optional, default 1 = fully charged; 0 = absorbed by the business); partners × FTE cost × (1 + partner premium).
+- **Audit workbook** (Scenario → export detail): About (headline and formulas), Cashflow (year by year: value, capex, people by kind, opex, net, cumulative, discount factor, discounted net; totals), Assumptions (scenario vs base), Targets, Value_by_metric and Value_steps (value, driver factor, realisation, curve, steps and their shares), Value_by_year, Cost_by_enabler (inputs, scope factor, resources, schedule), Cost_by_year (enabler × year × cost type and FTE), Milestones, Resources. Every Cashflow total can be rebuilt from the detail sheets.
+- **Acceleration**: duration × r^(−scalability), start fixed; effort × r^(1−scalability). The solver back-calculates r per enabler for the milestones in scope.
+- **Frontier**: exact enumeration with the same formulas, on plan resources and the Scenario levers. On the ROI chart, portfolios under 5% of the largest investment sit on the top edge (labelled) so they don't flatten the rest. Costs are precomputed per enabler and switched on by the lowest milestone level that needs them; a metric's value is precomputed for every combination of the few processes whose milestones move it. 65,536 combinations take about half a second.
+
+## Data
+
+One Excel workbook (`ROADMAP_INPUT_XLSX`, default `inst/extdata/roadmap_input.xlsx`), one sheet per table. Levels are written `M1`…`M5` (a plain number is accepted).
 
 ```
-process            (id, name, owner)
-result             (id, process_id → process (lead), kind [kpi|milestone], name, due [YYYY-MM],
-                    unit, baseline, target (KPI only), value_musd, value_driver [oil_price|fte_cost|none])
-result_process     (result_id → result, process_id → process, share)   -- optional: result shared by several processes
-enabler            (id, enabler_group [people|digital|data|infra], subcategory, name, start_q, end_q,
-                    capex_musd, opex_musd_yr, fte_internal, fte_partner, scalability)
-result_enabler     (result_id → result, enabler_id → enabler, weight)   -- explicit: result requires enabler
-enabler_dependency (enabler_id → enabler, requires_id → enabler)        -- DAG of prerequisites (foundations)
-config         (key, label, unit, value, min, max, step, low, high, is_pct, in_sensitivity, description)
+process            (id, name, owner, current_level, target_level)
+milestone          (id, process_id, name, due [YYYY-MM], level)
+metric             (id, process_id, name, unit, baseline, target [at M5], value_musd [current → M5],
+                    value_driver, curve_id)
+metric_milestone   (metric_id, milestone_id)                     -- several milestones can move one metric
+curve              (id, name, m1, m2, m3, m4, m5 [% of impact], description)   -- optional: defaults
+concept            (id, name, enabler_group [people|digital|data|infra], subgroup,
+                    fte_internal [dedicated team], fte_sme [part-time experts, FTE-equivalent; optional], fte_partner)
+enabler            (id, concept_id, name, level, start_q, end_q, capex_musd, opex_musd_yr,
+                    cost_basis [fixed|per_process], scalability)
+milestone_enabler  (milestone_id, enabler_id, weight)            -- milestone requires enabler
+enabler_dependency (enabler_id, requires_id)                     -- prerequisites (foundations)
+config             (key, label, unit, value, min, max, step, …, is_pct, in_sensitivity = lever, description)
+levels             (reference: M1–M5 names and descriptions; not read)
 ```
 
-The three resource types map to columns: money (`capex`, `opex`), manpower and expertise (`fte_internal` for capability built or hired internally, `fte_partner` for allies and contractors).
+Your roadmap `data/roadmap_input_v1.xlsx` is converted to v3. **Amber cells are proposals to validate**:
+- process `current_level` (M2 for all) and `target_level` (the highest milestone level);
+- enabler `level`, proposed from what each enabler builds (e.g. data governance M2, integrated workflows and ROC M3, agentic AI M4, iROC and scenario optimisation M5);
+- results with a measure became **metrics** with a proposed curve (production → diminishing returns, headcount ratios → threshold, cycle times / NPT / CoS → S-curve); `target` and `value_musd` now mean *at M5*;
+- each metric's enablers were grouped by level into **milestones** of its process (existing milestones of the same process and level were reused: e.g. *200 wells per engineer* at M4, *250 wells per engineer* at M5); generated milestones are named "*metric: level (Mn)*" and take the metric's due date. The `source` column says where each row comes from.
 
-## Input workbook
+The sample workbook was converted the same way; its shared result (unplanned downtime) now belongs to its lead process and is moved by the predictive-maintenance milestone of asset maintenance.
 
-All roadmap data comes from one Excel file with one sheet per table: `process`, `result`, `result_process` (optional), `enabler`, `result_enabler`, `enabler_dependency`. Column names go in row 1 and column order doesn't matter. A `config` sheet holds the scenario assumptions: base value, slider range and step, low and high for the tornado, % formatting, and whether each one is used in the tornado. A `README` sheet lists every column with its type, whether it's required, and its default. On Posit Connect, a pin can override the config sheet.
+## What changed from v2
 
-- At startup the workbook is validated and loaded into the database, replacing what was there, so the workbook is the source of truth. To reload it, edit it and restart the app.
-- Problems stop the app with one message that lists them all, by sheet, column and row: missing sheets or columns, values that aren't numbers, quarters or months, duplicate IDs, unknown references, dependency cycles. Date conflicts are not errors; they are shown in red.
-- The Data model tab can export the current data, or an empty template, in the same format. `write_input_excel()` does the same from R. That export is what to give the authoring agent as its catalogue.
+- **Digital maturity** on processes (current, target), milestones and enablers; the target is a scenario variable.
+- **Milestones and metrics are separate again**: milestones are the step changes (level, due date, enablers); metrics carry the value and an **impact curve**. `result`, `result_enabler` and `result_process` are replaced by `milestone`, `metric`, `metric_milestone`, `milestone_enabler` and `curve`.
+- **Frontier tab** and **Method** (formerly Model) with the maturity framework.
 
-## Calculation logic
+## Editor
 
-- **Enabler cost / year** = capex × (1 + overrun), spread over the enabler's (scenario) duration + FTE cost during the build (partner FTE × (1 + partner premium)) + opex from go-live to the horizon.
-- **Extra resources**: the scenario lever `resource_multiplier` (r, 1 = plan) puts more resources on every enabler. Each enabler's `scalability` (s) sets the response: duration × r^(−s), with the start date fixed. s = 0 is rigid (no resources added, no change), s = 1 is linear (half the time at the same total cost), s < 1 gives diminishing returns (total cost rises as r^(1−s)), and s > 1 is better than linear (total cost falls). The same capex and people effort are spread over the shorter build, so yearly expenditure is recalculated. Opex starts at the new go-live. The enabler detail panel shows plan vs scenario spend per year.
-- **Time target** (Sensitivity → Time): back-calculate the resources each enabler needs so that **every result meets its own due date** (default), or so that every milestone / result / enabler is done by a common target quarter. Start dates are fixed and a duration depends only on its own resources, so the multiplier has a closed form, r = k^(−1/s), where k is the share of the plan duration allowed. A result's deadline applies to its required enablers and all their prerequisites. Enablers that can't make it (rigid, starting after the deadline, needing less than a quarter, or above the resource limit) are listed. The panel shows dates, late results before → after, extra investment, the change in value and NPV, and each accelerated enabler.
-- **Late dependencies** (red arrows: a prerequisite going live after the enabler that needs it) are counted on the scenario schedule, not just the plan. The count appears on the timeline, the detail panel, the Overview and the timing panel.
-- **Result ready date** = latest (scenario) go-live across its required enablers and all their prerequisites. A result is **late** when that is after the end of its due month.
-- **Date issues** (an end before the start, or a prerequisite going live after the enabler that needs it) don't block loading. They're shown in red on the timeline, value chain and detail panel. Missing references and dependency cycles still stop the app at startup.
-- **Shared results**: a result belongs to its lead process (`result.process_id`) unless `result_process` lists it; then its value and allocated cost are split across the listed processes by share (normalised). It appears in every sharing process: lanes (dashed outline outside the lead), value chain, process filter, process detail and Overview. With a process filter, the top bar counts each shared result at the selected processes' share.
-- **Result value / year** = `value_musd` × realisation × driver factor (oil price / base or FTE cost / base) × adoption ramp (starts after the adoption lag, linear over the ramp years).
-- **Cost allocation**: each enabler's cost is split across the results that require it, by weight; foundation enablers pass their cost to the results of their dependents, so shared infrastructure is spread rather than double-counted. A milestone with no value still carries its share of cost.
-- **Portfolio**: NPV at the discount rate, ROI = (value − cost) / cost, payback = first year cumulative net ≥ 0.
+> Not yet updated to the v3 data model (planned after the dashboard iterations); on this branch it still expects v2 workbooks.
 
-## Shiny app (R package `dtroadmap`)
+A companion app to build and edit the roadmap without touching Excel cell by cell. It works on a **copy**: import, edit, export. It never writes the workbook the roadmap app reads.
+
+| Step | What you do |
+|---|---|
+| **1 · Start** | Import a workbook (filled template, agent output, previous export), open a copy of the app's current workbook, or start empty. Download the empty template. Import problems are listed but don't block editing. |
+| **2 · Items** | Add, edit, duplicate and delete processes, results, concepts and enablers: dates, value, measure, capex, opex, cost basis, scalability, FTE. Renaming an ID updates every reference; deleting removes the item's connections. |
+| **3 · Connections** | Drag one box onto another. Enabler → result: the result requires it. Enabler → enabler: the second needs the first (loops are refused, with the path). Result → process: share the result. Enabler → concept: move it. Click a box to focus its links, click a line to set its weight or share, or remove it (Delete). |
+| **4 · Check & export** | Problems that would stop the roadmap app, then the headline and warnings (late results, late foundations) from the same model. Download the workbook (README, tables, config). |
+
+Undo (Ctrl+Z) covers every change; the header shows unsaved changes and the browser warns before leaving. Each session has its own copy, so a few editors can work at once; whoever publishes replaces the app's workbook with an export.
+
+```r
+shiny::runApp("editor_app.R")                  # local
+# Posit Connect: deploy the repository again (app.R) and set ROADMAP_APP=editor
+```
+
+## Code
 
 ```
 R/
-  data_access.R          all data interaction: Excel input (read, validate, export) and DB (DuckDB in dev, RSQLite fallback, DBI for SQL Server/Postgres later)
-  config.R               config from the workbook's config sheet (or a pin on Posit Connect), validated
-  fct_graph.R            dependency graph, validation, weights, cost allocation, ready dates
-  fct_model.R            cost_profile(), value_profile(), run_model(), portfolio(), tornado()
-  fct_payload.R          data sent to the browser canvas
-  fct_detail.R           detail panel (result / enabler / process / portfolio)
-  fct_charts.R           sensitivity chart data (tested) + echarts4r rendering, summary strip
-  fct_overview.R         overview tables and indicators (tested) + charts
-  fct_timing.R           timing panel: dates, late dependencies, cost of acceleration
-  fct_glossary.R         glossary content and the foundation-to-value tree (layout tested, SVG)
-  utils.R                formatting helpers
-  mod_overview_*, mod_roadmap_*, mod_sensitivity_*, mod_datamodel_*  (ui / server per tab)
-  app_ui.R, app_server.R, run_app.R
-inst/app/www/            styles.css, roadmap.js (timeline, value chain, highlighting, client-side)
-inst/extdata/            roadmap_input.xlsx (sample data: one sheet per table + config), roadmap_input_template.xlsx
-inst/sql/schema.sql      DDL
-tests/testthat/          unit tests for every function layer
-docs/data_authoring_guide.md  how AI agents must format per-process data
-app.R                    Posit Connect entry point
+  data_access.R      Excel input (read, validate, export) and database
+  config.R           config sheet (levers and fixed assumptions)
+  fct_graph.R        dependency graph, metric links, validation, date and level checks
+  fct_model.R        concepts → enabler FTE, schedule, maturity scope, metric curves, cost, value, solver
+  fct_frontier.R     enumeration of maturity targets, efficient frontier, chart
+  fct_payload.R      data for the browser canvas
+  fct_detail.R       detail panel
+  fct_views.R        headline figures, SVG charts, logic diagram, levels and curves
+  fct_timing.R       scenario vs base
+  mod_roadmap_*, mod_scenario_*, mod_frontier_*, mod_model_*   one ui / server pair per view
+  run_editor.R       editor app: shell, shared state, undo
+  editor_data.R      editor operations: items, connections, board payload, import
+  fct_editor_views.R editor lists, relations, link descriptions, model check
+  mod_edit_start_*, mod_edit_items_*, mod_edit_board_*, mod_edit_export_*   editor steps
+inst/app/www/        styles.css, roadmap.js (chronogram, value chain, client-side), frontier.js
+inst/editor/www/     editor.css, editor.js (drag-to-connect board)
+app.R, editor_app.R  launch files (roadmap app, editor)
+docs/data_authoring_guide.md   how the authoring agent formats the data
 ```
 
 ### Run
 
 ```r
-# install.packages(c("shiny", "DBI", "duckdb", "echarts4r", "jsonlite", "readxl", "writexl", "pins", "testthat", "pkgload"))
+# install.packages(c("shiny", "DBI", "duckdb", "jsonlite", "readxl", "writexl", "pins", "testthat", "pkgload"))
 pkgload::load_all(); run_app()        # or: shiny::runApp()
 devtools::test()
 ```
@@ -101,11 +139,10 @@ devtools::test()
 | `ROADMAP_DB_DRIVER` | `duckdb`, `sqlite` or `auto` | `auto` |
 | `ROADMAP_PINS_BOARD` | `connect` or `folder` to read the config from a pin instead of the config sheet | config sheet |
 | `ROADMAP_PINS_PATH` | folder for a folder board | |
+| `ROADMAP_APP` | `editor` makes `app.R` serve the editor (second Connect deployment) | roadmap app |
 
 On Posit Connect the signed-in user is shown in the header; there is no access split inside the app (control access with the Connect content settings).
 
 ### Performance
 
-- Data, graph and config load once per R process and are shared by all sessions (`app_context()`).
-- The roadmap canvas renders in the browser: clicks, highlighting, hover and view switching never call R. R only sends a new payload when filters, audience or assumptions change.
-- Inputs are debounced; the model is vectorised and runs in milliseconds for this size. When the portfolio grows, the cost/value profiles can move to SQL views in DuckDB, or to a plumber API shared with other tools.
+Data, graph and config load once per R process and are shared by sessions. The canvas renders in the browser (clicks, highlighting, hover and view switching never call R); R sends a new payload only when the scope, the search or the scenario (levers, maturity targets) changes. The frontier is cached per set of levers.

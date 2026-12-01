@@ -1,140 +1,148 @@
-test_that("cost profile conserves capex and adds people and opex", {
-  d <- tiny_data()
-  cfg <- tiny_cfg(capex_overrun = 0.5, partner_premium = 1)
-  years <- 2026:2030
-  m <- cost_profile(d$enabler, cfg, years)
-  # E3: capex 1 x 1.5, all in 2026
-  expect_equal(unname(m["E3", ]), c(1.5, 0, 0, 0, 0))
-  # E2: capex 2 x 1.5 = 3, people (1 x 100 + 1 x 100 x 2) / 1000 = 0.3 /yr over 1 year build
-  expect_equal(sum(m["E2", ]), 3 + 0.3)
-  # E1: capex 4 x 1.5 in 2026, opex 1/yr from 2027 to 2030
-  expect_equal(unname(m["E1", ]), c(6, 1, 1, 1, 1))
+test_that("concept FTE is spread over its enablers, keeping total effort", {
+  t <- tiny_tables()
+  t$concept <- rbind(t$concept, data.frame(id = "C4", name = "c4", enabler_group = "data", subgroup = "",
+                                           fte_internal = 10, fte_partner = 0))
+  t$enabler <- rbind(t$enabler,
+    data.frame(id = c("E5", "E6"), concept_id = "C4", name = c("e5", "e6"), level = 3, start_q = c("2026Q1", "2026Q1"),
+               end_q = c("2026Q4", "2026Q4"), capex_musd = 0, opex_musd_yr = 0, cost_basis = "fixed", scalability = 1))
+  e <- prepare_data(t)$enabler
+  expect_equal(e$fte_internal[e$id %in% c("E5", "E6")], c(5, 5))   # parallel: 10 FTE shared
+  expect_equal(e$enabler_group[e$id == "E5"], "data")
+  t$enabler$end_q[t$enabler$id == "E6"] <- "2027Q4"
+  e <- prepare_data(t)$enabler
+  e <- e[e$id %in% c("E5", "E6"), ]
+  expect_equal(sum(e$fte_internal[order(e$id)] * c(1, 2)), 10 * 2)  # concept FTE x window
 })
 
-test_that("value starts after readiness and ramps to full", {
-  d <- tiny_data()
-  g <- build_graph(d)
-  cfg <- tiny_cfg()
-  v <- value_profile(d$result, g$ready, cfg, cfg, 2026:2030)
-  expect_equal(unname(v["K1", "2026"]), 0)
-  expect_equal(unname(v["K1", "2029"]), 10)          # fully ramped (ready mid-2027, ramp 1 yr)
-  expect_true(v["K1", "2027"] < v["K1", "2028"])
-  expect_equal(unname(attr(v, "run_rate")), c(10, 4, 0))   # milestone M1 has no value
-})
-
-test_that("drivers scale value relative to the base case", {
-  d <- tiny_data()
-  g <- build_graph(d)
-  base <- tiny_cfg()
-  hi <- tiny_cfg(oil_price = 150)
-  m0 <- run_model(d, g, base, base)
-  m1 <- run_model(d, g, hi, base)
-  expect_equal(m1$run_rate[["K1"]], 2 * m0$run_rate[["K1"]])
-  expect_equal(m1$run_rate[["K2"]], m0$run_rate[["K2"]])   # driver 'none'
-})
-
-test_that("portfolio of all results carries the full cost; subsets add up", {
-  d <- tiny_data()
-  g <- build_graph(d)
-  cfg <- tiny_cfg()
-  m <- run_model(d, g, cfg)
-  all <- portfolio(m)
-  expect_equal(all$total_cost, sum(m$cost))
-  k1 <- portfolio(m, "K1")
-  k2 <- portfolio(m, "K2")
-  m1 <- portfolio(m, "M1")
-  expect_equal(k1$total_cost + k2$total_cost + m1$total_cost, all$total_cost)
-  expect_equal(k1$total_value + k2$total_value + m1$total_value, all$total_value)
-  expect_equal(m1$total_value, 0)                              # milestone without value
-  expect_gt(m1$total_cost, 0)                                   # but it carries cost
-  expect_equal(all$npv, sum(all$net))                          # discount rate 0
-  expect_equal(all$roi, (all$total_value - all$total_cost) / all$total_cost)
-})
-
-test_that("payback is the first year with non-negative cumulative net", {
-  d <- tiny_data()
-  g <- build_graph(d)
-  p <- portfolio(run_model(d, g, tiny_cfg()))
-  i <- which(p$cum_net >= 0)[1]
-  expect_equal(p$payback, p$years[i])
-  expect_true(all(p$cum_net[seq_len(i - 1)] < 0))
-})
-
-test_that("tornado moves NPV in the expected direction on sample data", {
-  d <- sample_data()
-  g <- build_graph(d)
-  ct <- sample_cfg()
-  base <- config_values(ct)
-  t <- tornado(d, g, base, base, ct)
-  expect_equal(nrow(t), sum(ct$in_sensitivity))
-  expect_true(all(diff(t$spread) <= 0))
-  r <- t[t$key == "realization", ]
-  expect_gt(r$npv_high, r$npv_low)
-  o <- t[t$key == "capex_overrun", ]
-  expect_lt(o$npv_high, o$npv_low)
-})
-
-test_that("plan resources keep the plan schedule and costs", {
-  d <- tiny_data()
-  sch <- schedule(d$enabler, tiny_cfg())
-  expect_equal(sch$end, q_to_time(d$enabler$end_q, TRUE))
-  expect_equal(sch$cost_factor, c(1, 1, 1))
+test_that("cost parts: capex over the build, people from concept FTE, opex after go-live; multiplier on all", {
+  m <- tiny_model()
+  expect_equal(unname(m$cost_parts$capex["E1", ]), c(4, 0, 0, 0, 0))
+  expect_equal(unname(m$cost_parts$opex["E1", ]), c(0, 1, 1, 1, 1))
+  expect_equal(sum(m$cost_parts$people[c("E2", "E4"), ]), (1 * 100 + 1 * 100) / 1000 * 1.5)  # C2 window 2026Q3-2027Q4
+  expect_equal(sum(tiny_model(cost_multiplier = 1.5)$full_cost), 1.5 * sum(m$full_cost))
 })
 
 test_that("scalability: 0 rigid, 1 linear, <1 diminishing, >1 better than linear", {
   d <- tiny_data()
-  d$enabler$start_q <- "2026Q1"
-  d$enabler$end_q <- "2027Q4"                  # all 2 years long
+  d$enabler$start_q <- "2026Q1"; d$enabler$end_q <- "2027Q4"
   sch <- function(sc, r) schedule(transform(d$enabler, scalability = sc), tiny_cfg(resource_multiplier = r))
-  rigid <- sch(0, 2)
-  expect_equal(rigid$duration, c(2, 2, 2))
-  expect_equal(rigid$cost_factor, c(1, 1, 1))  # no resources added to rigid enablers
-  lin <- sch(1, 2)
-  expect_equal(lin$duration, c(1, 1, 1))       # double resources, half the time
-  expect_equal(lin$cost_factor, c(1, 1, 1))    # same total cost
-  dim <- sch(0.5, 2)
-  expect_equal(dim$duration[1], 2 / sqrt(2))
-  expect_gt(dim$cost_factor[1], 1)             # diminishing returns cost more
-  sup <- sch(1.5, 2)
-  expect_lt(sup$duration[1], 1)
-  expect_lt(sup$cost_factor[1], 1)             # better than linear costs less
-  expect_equal(sch(2, 100)$duration[1], 0.25)  # never below one quarter
+  expect_equal(sch(0, 2)$duration, rep(2, 4))
+  expect_equal(sch(1, 2)$duration, rep(1, 4))
+  expect_equal(sch(1, 2)$cost_factor, rep(1, 4))
+  expect_gt(sch(0.5, 2)$cost_factor[1], 1)
+  expect_lt(sch(1.5, 2)$cost_factor[1], 1)
 })
 
-test_that("start is fixed and yearly expenditure is recalculated over the shorter build", {
+test_that("targets: kept between current level and M5; scope leaves processes at their current level", {
   d <- tiny_data()
-  d$enabler <- d$enabler[2, ]                  # E2: 2026Q3-2027Q2, linear
-  d$enabler$opex_musd_yr <- 0
-  d$enabler$fte_internal <- 0
-  d$enabler$fte_partner <- 0
-  plan <- cost_profile(d$enabler, tiny_cfg(), 2026:2028)
-  fast <- cost_profile(d$enabler, tiny_cfg(resource_multiplier = 2), 2026:2028)
-  expect_equal(unname(plan[1, ]), c(1, 1, 0))  # capex 2 over 2026.5-2027.5
-  expect_equal(unname(fast[1, ]), c(2, 0, 0))  # same capex, all in 2026.5-2027.0
-  expect_equal(schedule(d$enabler, tiny_cfg(resource_multiplier = 2))$start, 2026.5)
+  expect_equal(effective_targets(d), c(P1 = 4L, P2 = 3L))
+  expect_equal(effective_targets(d, c(P1 = 1, P2 = 9)), c(P1 = 2L, P2 = 5L))
+  expect_equal(effective_targets(d, scope = "P2"), c(P1 = 2L, P2 = 3L))
+  expect_equal(milestones_in_scope(d, c(P1 = 3L, P2 = 1L)), c(S3 = TRUE, S4 = FALSE, T2 = FALSE, T3 = FALSE))
 })
 
-test_that("extra resources bring KPIs forward; model keeps plan costs for comparison", {
-  d <- tiny_data()
-  g <- build_graph(d)
-  base <- tiny_cfg()
-  fast <- tiny_cfg(resource_multiplier = 2)
-  m0 <- run_model(d, g, base, base)
-  m1 <- run_model(d, g, fast, base)
-  expect_equal(m1$ready[["K1"]], 2027.0)       # E1 rigid ends 2027.0; E2 halved ends 2027.0
-  expect_lt(m1$ready[["K1"]], m0$ready[["K1"]])
-  expect_equal(m1$plan_cost, m0$cost)
-  expect_gt(sum(m1$value["K1", ]), sum(m0$value["K1", ]))
-  expect_gt(sum(m1$cost["E3", ]), sum(m0$cost["E3", ]))   # E3 diminishing: costs more
+test_that("metrics climb their curve as their milestones are ready", {
+  m <- tiny_model()
+  # K1: linear, from M2; S3 (M3) ready 2027.5 adds (0.5-0.25)/0.75, S4 (M4) ready 2028 adds the same
+  expect_equal(m$steps$K1$level, c(3, 4))
+  expect_equal(m$steps$K1$t, c(2027.5, 2028))
+  expect_equal(m$steps$K1$delta, c(1, 1) / 3)
+  # K2: concave, from M1: T2 (M2) +45%, T3 (M3) +30%
+  expect_equal(m$steps$K2$delta, c(.45, .30))
+  expect_equal(unname(m$impact), c(2 / 3, .75))
+  expect_equal(unname(m$run_rate), c(10 * 2 / 3, 4 * .75))
+  expect_equal(unname(m$metric_level), c(4, 3))
+  expect_equal(unname(tiny_model(targets = c(P1 = 5))$impact[["K1"]]), 2 / 3)   # no M5 milestone: no more impact
+  expect_equal(tiny_model(oil_price = 150)$run_rate[["K1"]], 2 * 10 * 2 / 3)
 })
 
-test_that("database without scalability column is migrated", {
-  skip_if_not(requireNamespace("RSQLite", quietly = TRUE) || requireNamespace("duckdb", quietly = TRUE))
-  con <- db_connect(":memory:")
-  on.exit(db_disconnect(con))
-  DBI::dbExecute(con, "CREATE TABLE enabler (id VARCHAR PRIMARY KEY, enabler_group VARCHAR, subcategory VARCHAR,
-    name VARCHAR, start_q VARCHAR, end_q VARCHAR, capex_musd DOUBLE, opex_musd_yr DOUBLE,
-    fte_internal DOUBLE, fte_partner DOUBLE, visibility VARCHAR)")
-  db_init(con)
-  expect_true("scalability" %in% DBI::dbListFields(con, "enabler"))
+test_that("value ramps over the adoption time from each step", {
+  m <- tiny_model()
+  expect_equal(unname(m$value["K1", "2026"]), 0)
+  expect_equal(unname(m$value["K1", "2030"]), 10 * 2 / 3)         # both steps fully adopted
+  expect_lt(unname(tiny_model(adoption_years = 3)$value["K1", "2029"]), unname(m$value["K1", "2029"]))
+})
+
+test_that("process path: a level is reached when its milestones are ready", {
+  m <- tiny_model()
+  expect_equal(m$path$t[m$path$process_id == "P1"], c(2027.5, 2028))
+  expect_equal(m$path$t[m$path$process_id == "P2"], c(2026.5, 2027.5))
+  # without an M3 milestone, P1 reaches M3 together with M4
+  t <- tiny_tables()
+  t$milestone$level[1] <- 4
+  expect_equal(tiny_model(t = t)$path$t[1:2], c(2028, 2028))
+})
+
+test_that("maturity targets set scope, investment and value", {
+  full <- tiny_model()
+  p <- portfolio(full)
+  expect_equal(p$total_cost, sum(full$full_cost))                 # everything needed at base targets
+  expect_equal(p$total_value, sum(full$value))
+  # P1 stays at M2: S3, S4 out; E4 not needed; E3 per process: 1 of 2 processes, scalability 0.5
+  m <- tiny_model(targets = c(P1 = 2))
+  expect_equal(unname(m$in_scope), c(FALSE, FALSE, TRUE, TRUE))
+  expect_equal(m$scope_factor[["E4"]], 0)
+  expect_equal(m$scope_factor[["E2"]], 1)                          # still needed by T3
+  expect_equal(m$scope_factor[["E3"]], 0.5^0.5)
+  expect_equal(m$run_rate[["K1"]], 0)
+  expect_equal(portfolio(m)$total_cost, sum(full$full_cost[c("E1", "E2"), ]) + sum(full$full_cost["E3", ]) * 0.5^0.5)
+  # nobody moves: nothing is built, no value
+  none <- tiny_model(targets = c(P1 = 2, P2 = 1))
+  expect_equal(c(portfolio(none)$total_cost, portfolio(none)$total_value), c(0, 0))
+  # same through the roadmap scope
+  expect_equal(portfolio(tiny_model(scope = "P2"))$total_cost, portfolio(m)$total_cost)
+})
+
+test_that("attributed cost adds up to the portfolio over in-scope milestones", {
+  for (tg in list(NULL, c(P1 = 3))) {
+    m <- tiny_model(targets = tg)
+    ids <- names(m$in_scope)[m$in_scope]
+    a <- vapply(ids, function(k) attributed_cost(m, k)$cost, 0)
+    expect_equal(sum(a), portfolio(m)$total_cost)
+  }
+  d <- tiny_data(); m <- tiny_model()
+  f <- vapply(d$process$id, function(i) process_figures(d, m, i)$cost, 0)
+  expect_equal(sum(f), portfolio(m)$total_cost)
+})
+
+test_that("people cost: internal team, part-time SMEs (charged by sme_cost_factor) and partners", {
+  t <- tiny_tables()
+  t$concept$fte_sme <- c(0, 2, 0)                                   # C2: 2 SME FTE-equivalent
+  m <- tiny_model(t = t, partner_premium = 0.5)
+  p <- m$cost_parts
+  expect_equal(sum(p$people_internal[c("E2", "E4"), ]), 1 * 100 / 1000 * 1.5)   # C2 window 1.5 years
+  expect_equal(sum(p$people_sme[c("E2", "E4"), ]), 2 * 100 / 1000 * 1.5)
+  expect_equal(sum(p$people_partner[c("E2", "E4"), ]), 1 * 100 * 1.5 / 1000 * 1.5)
+  expect_equal(p$people, p$people_internal + p$people_sme + p$people_partner)
+  expect_equal(sum(tiny_model(t = t, sme_cost_factor = 0)$cost_parts$people_sme), 0)
+  expect_equal(sum(m$fte$sme), 2 * 1.5)                              # FTE-years, whatever the charge
+  expect_equal(sum(tiny_model()$cost_parts$people_sme), 0)          # no column: no SMEs
+})
+
+test_that("resources per year add up to the portfolio; the audit workbook rebuilds the cash flow", {
+  skip_if_not_installed("writexl")
+  t <- tiny_tables(); t$concept$fte_sme <- c(0, 2, 0)
+  for (tg in list(NULL, c(P1 = 2))) {
+    m <- tiny_model(t = t, targets = tg, discount_rate = 0.1)
+    r <- resources_table(m)
+    p <- portfolio(m)
+    expect_equal(r$cash, p$cost)
+    f <- tempfile(fileext = ".xlsx")
+    cashflow_workbook(f, prepare_data(t), m, tiny_cfg(), "test")
+    cf <- readxl::read_excel(f, "Cashflow")
+    yr <- cf[cf$row == "year", ]
+    expect_equal(yr$total_cost, p$cost)
+    expect_equal(yr$value, p$value)
+    expect_equal(sum(yr$discounted_net), p$npv)
+    cy <- readxl::read_excel(f, "Cost_by_year")
+    expect_equal(sum(cy$total_cost), p$total_cost)
+    vy <- readxl::read_excel(f, "Value_by_year")
+    expect_equal(sum(vy$value), p$total_value)
+    vm <- readxl::read_excel(f, "Value_by_metric")
+    expect_equal(vm$full_value * vm$impact_share, vm$run_rate)
+    expect_setequal(readxl::excel_sheets(f), c("About", "Cashflow", "Assumptions", "Targets", "Value_by_metric", "Value_steps",
+                                               "Value_by_year", "Cost_by_enabler", "Cost_by_year", "Milestones", "Resources"))
+  }
+  x <- resources_by_concept(prepare_data(t), tiny_model(t = t))
+  expect_equal(x$sme[x$id == "C2"], 3)
 })
