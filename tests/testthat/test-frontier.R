@@ -33,3 +33,47 @@ test_that("the ROI frontier: best ROI for at least each investment, without zero
   expect_equal(frontier_rows(data.frame(investment = c(1, 2, 3, 4), roi = c(5, 6, 2, 3)), "roi"), c(2L, 4L))
   expect_match(as.character(frontier_chart(fr, fr$base, y = "roi")), "ROI, %", fixed = TRUE)
 })
+
+test_that("the Latin hypercube sample is balanced on every process and level", {
+  opts <- list(A = 2:5, B = 1:5, C = 3:5)
+  g <- with_seed(7, frontier_lhs(opts, 1000))
+  expect_equal(dim(g), c(1000L, 3L))
+  for (j in names(opts)) {
+    tb <- table(factor(g[, j], levels = opts[[j]]))
+    expect_true(max(tb) - min(tb) <= 1)                        # equal counts, to within one
+  }
+  expect_identical(with_seed(7, frontier_lhs(opts, 50)), with_seed(7, frontier_lhs(opts, 50)))
+})
+
+test_that("sampling with frontier search finds the exact frontier", {
+  d <- tiny_data(); g <- build_graph(d)
+  ex <- frontier_enumerate(d, g, tiny_cfg(discount_rate = 0.1), tiny_cfg())
+  sm <- frontier_enumerate(d, g, tiny_cfg(discount_rate = 0.1), tiny_cfg(), max_combos = 5, n_sample = 3)
+  expect_true(sm$sampled)
+  expect_equal(sm$n_total, 20)
+  # same frontier (levels with no milestone can tie, so compare the outcomes)
+  xy <- function(fr, rows, y) unname(as.matrix(fr$points[rows, c("investment", y)]))
+  expect_equal(xy(sm, sm$frontier, "npv"), xy(ex, ex$frontier, "npv"))
+  expect_equal(xy(sm, sm$frontier_roi, "roi"), xy(ex, ex$frontier_roi, "roi"))
+  expect_equal(sm$targets[sm$base, ], c(P1 = 4L, P2 = 3L))
+  expect_equal(sum(sm$points$cloud), sum(sm$points$src == "sample"))
+  # each sampled point matches the model
+  for (i in which(sm$points$src != "all")) {
+    p <- portfolio(run_model(d, g, tiny_cfg(discount_rate = 0.1), tiny_cfg(), targets = sm$targets[i, ]))
+    expect_equal(sm$points$npv[i], p$npv)
+  }
+})
+
+test_that("frontier_add evaluates targets missing from a sample", {
+  d <- tiny_data(); g <- build_graph(d)
+  fr <- frontier_enumerate(d, g, tiny_cfg(), max_combos = 5, n_sample = 2, max_rounds = 0)
+  all <- as.matrix(expand.grid(P1 = 2:5, P2 = 1:5))
+  miss <- all[is.na(match(row_keys(all), row_keys(fr$targets))), ][1, ]
+  fr2 <- frontier_add(fr, miss)
+  expect_equal(fr2$n, fr$n + 1L)
+  i <- match_targets(fr2$targets, miss)
+  p <- portfolio(run_model(d, g, tiny_cfg(), tiny_cfg(), targets = miss))
+  expect_equal(fr2$points$investment[i], p$total_cost)
+  expect_equal(fr2$points$npv[i], p$npv)
+  expect_identical(frontier_add(fr2, miss), fr2)
+})

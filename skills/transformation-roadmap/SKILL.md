@@ -64,7 +64,7 @@ You do not compute these, but your numbers drive them, so keep them consistent.
 | **Value per year** | `value_musd` × `realization` × driver factor (scenario price or FTE cost ÷ base) × Σ steps (share × adoption ramp). The ramp goes linearly from 0 at the step date to 1 after `adoption_years`, averaged over the quarters of each year. |
 | **NPV, ROI, payback** | Net = value − cost per year, from the first enabler start year to `horizon_end`. NPV discounts yearly net by 1 / (1 + `discount_rate`)^(year − start year). ROI = (total value − total cost) / total cost. Payback = first year the cumulative net is ≥ 0. |
 | **Acceleration** | Optional: more resources r shorten an enabler to duration × r^(−scalability) (start fixed) and scale its effort by r^(1 − scalability); the app can solve r per enabler so that pursued milestones meet their due dates. |
-| **Frontier** | Every combination of targets (each process from current to M5) is evaluated; the efficient frontier shows the best NPV for each investment, or the best ROI for investing at least that much. |
+| **Frontier** | Every combination of targets (each process from current to M5) is evaluated, or above 500,000 combinations a balanced sample plus a search along the frontier; the efficient frontier shows the best NPV for each investment, or the best ROI for investing at least that much. |
 | **Resources** | Cash per year by type, and FTE per year: internal team, SMEs (FTE-equivalent), partners. |
 | **Checks** | Late milestones; a prerequisite going live after the enabler that needs it; an enabler whose level is above a milestone that requires it. All shown, none blocking. |
 

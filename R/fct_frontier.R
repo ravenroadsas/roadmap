@@ -1,33 +1,37 @@
 # Efficient frontier of digital maturity targets.
 #
-# Every combination of targets (each process from its current level to M5)
-# is evaluated with the same formulas as run_model(), on plan resources:
+# Each process can target any level from its current level to M5. When the
+# number of combinations is small enough every one is evaluated (exact).
+# Otherwise (it grows as 4-5 to the power of the number of processes):
+#   1. a Latin hypercube sample: each process's levels appear equally often,
+#      independently shuffled per process, so the cloud is a balanced,
+#      representative picture of the whole population;
+#   2. anchors: everyone at the current level, everyone at M5, the base
+#      targets, each process raised alone, and each process held back alone,
+#      so both ends of the investment range are covered;
+#   3. frontier search: the efficient portfolios are rare in any random
+#      sample (they sit at the edge of the cloud), so every frontier point
+#      is moved one process at a time to each other level, the new ones are
+#      evaluated, and this repeats until the frontier stops changing.
+# Only (1) and the exact grid feed the density cloud; all points can be on
+# the frontier.
+#
+# Evaluation uses the same formulas as run_model(), on plan resources:
 #   * cost: an enabler is needed when, for some process, the target reaches
 #     the lowest level of that process's milestones that need it; its cost
 #     is then counted in full (fixed) or scaled to the processes that need
 #     it (per process). Costs are precomputed per enabler.
 #   * value: a metric depends only on the targets of the processes whose
-#     milestones move it, so its value is precomputed for every combination
-#     of those few targets and looked up.
+#     milestones move it, so its value is computed once per combination of
+#     those few targets and looked up (memoised across calls).
 # The frontier keeps the combinations with the highest NPV for their
 # investment (no other combination costs less and earns more).
 
-#' Evaluate every combination of maturity targets
-#' @param cfg scenario values (levers); acceleration is not applied.
-#' @param max_combos above this, each process only takes current, base target or M5.
-#' @return list(points = data frame investment, value, npv, roi, idx; targets = matrix
-#'   combination x process; frontier = row indices; base, n).
-frontier_enumerate <- function(data, graph, cfg, base = cfg, max_combos = 2e6) {
+#' Evaluator of portfolios for one set of levers
+#' @return function(grid) -> data frame investment, value, npv, roi (one row per grid row).
+frontier_evaluator <- function(data, graph, cfg, base = cfg) {
   p <- data$process
   cfg$resource_multiplier <- 1
-  opts <- lapply(seq_len(nrow(p)), function(i) p$current_level[i]:5)
-  n <- prod(lengths(opts))
-  if (n > max_combos) opts <- lapply(seq_len(nrow(p)), function(i) sort(unique(c(p$current_level[i], p$target_level[i], 5L))))
-  names(opts) <- p$id
-  grid <- as.matrix(expand.grid(opts, KEEP.OUT.ATTRS = FALSE))
-  storage.mode(grid) <- "integer"
-  colnames(grid) <- p$id
-
   start <- floor(min(q_to_time(data$enabler$start_q)))
   years <- seq(start, cfg$horizon_end)
   disc <- 1 / (1 + cfg$discount_rate)^(years - start)
@@ -50,44 +54,168 @@ frontier_enumerate <- function(data, graph, cfg, base = cfg, max_combos = 2e6) {
   }
   en <- data$enabler[match(ids, data$enabler$id), ]
   sc <- pmin(pmax(ifelse(is.na(en$scalability), 0, en$scalability), 0), 2)
-  cost <- numeric(nrow(grid)); cost_npv <- numeric(nrow(grid))
-  for (j in seq_along(ids)) {
-    served <- which(is.finite(minlev[j, ]))
-    if (!length(served)) next
-    k <- rowSums(sweep(grid[, served, drop = FALSE], 2, minlev[j, served], ">=")) # processes needing it
-    f <- if (en$cost_basis[j] == "per_process") ifelse(k > 0, (k / length(served))^sc[j], 0) else as.numeric(k > 0)
-    cost <- cost + f * e_tot[[ids[j]]]
-    cost_npv <- cost_npv + f * e_npv[j]
-  }
 
-  # value: per metric, a table over the targets of the processes that move it
-  value <- numeric(nrow(grid)); value_npv <- numeric(nrow(grid))
+  # value: per metric, the processes that move it and a memo of computed rows
   mt <- data$metric
-  for (i in seq_len(nrow(mt))) {
-    lk <- graph$metric_ms[[mt$id[i]]]
-    procs <- unique(ms$process_id[ms$id %in% lk])
-    sub <- unique(grid[, procs, drop = FALSE])
-    tab <- t(apply(sub, 1, function(row) {
-      tg <- stats::setNames(p$target_level, p$id)
-      tg[procs] <- row
-      ins <- milestones_in_scope(data, tg)
-      st <- metric_steps(utils::modifyList(data, list(metric = mt[i, , drop = FALSE])), graph, ready, ins)
-      v <- value_profile(mt[i, , drop = FALSE], st, cfg, base, years)
-      c(sum(v), sum(v * disc))
-    }))
-    key_sub <- do.call(paste, c(as.data.frame(sub), sep = "|"))
-    key_all <- do.call(paste, c(as.data.frame(grid[, procs, drop = FALSE]), sep = "|"))
-    k <- match(key_all, key_sub)
-    value <- value + tab[k, 1]
-    value_npv <- value_npv + tab[k, 2]
+  procs <- lapply(mt$id, function(k) unique(ms$process_id[ms$id %in% graph$metric_ms[[k]]]))
+  memo <- new.env(parent = emptyenv())
+  for (i in seq_len(nrow(mt))) assign(mt$id[i], list(key = character(0), tab = matrix(numeric(0), 0, 2)), envir = memo)
+  metric_rows <- function(i, sub) t(apply(sub, 1, function(row) {
+    tg <- stats::setNames(p$target_level, p$id)
+    tg[procs[[i]]] <- row
+    ins <- milestones_in_scope(data, tg)
+    st <- metric_steps(utils::modifyList(data, list(metric = mt[i, , drop = FALSE])), graph, ready, ins)
+    v <- value_profile(mt[i, , drop = FALSE], st, cfg, base, years)
+    c(sum(v), sum(v * disc))
+  }))
+
+  function(grid) {
+    n <- nrow(grid)
+    cost <- numeric(n); cost_npv <- numeric(n)
+    for (j in seq_along(ids)) {
+      served <- which(is.finite(minlev[j, ]))
+      if (!length(served)) next
+      k <- rowSums(sweep(grid[, p$id[served], drop = FALSE], 2, minlev[j, served], ">=")) # processes needing it
+      f <- if (en$cost_basis[j] == "per_process") ifelse(k > 0, (k / length(served))^sc[j], 0) else as.numeric(k > 0)
+      cost <- cost + f * e_tot[[ids[j]]]
+      cost_npv <- cost_npv + f * e_npv[j]
+    }
+    value <- numeric(n); value_npv <- numeric(n)
+    for (i in seq_len(nrow(mt))) {
+      sub_all <- grid[, procs[[i]], drop = FALSE]
+      key_all <- row_keys(sub_all)
+      m <- get(mt$id[i], envir = memo)
+      new <- !duplicated(key_all) & !(key_all %in% m$key)
+      if (any(new)) {
+        m$tab <- rbind(m$tab, metric_rows(i, sub_all[new, , drop = FALSE]))
+        m$key <- c(m$key, key_all[new])
+        assign(mt$id[i], m, envir = memo)
+      }
+      k <- match(key_all, m$key)
+      value <- value + m$tab[k, 1]
+      value_npv <- value_npv + m$tab[k, 2]
+    }
+    data.frame(investment = cost, value = value, npv = value_npv - cost_npv,
+               roi = ifelse(cost > 0, (value - cost) / cost, NA_real_))
+  }
+}
+
+#' One string per row of an integer matrix (a matrix with no columns gives "")
+row_keys <- function(m) {
+  if (!ncol(m)) return(rep("", nrow(m)))
+  do.call(paste, c(as.data.frame(m), sep = "|"))
+}
+
+#' Latin hypercube sample of discrete levels
+#'
+#' Each process's levels appear equally often (to within one), in an
+#' independent random order per process: the sample is balanced on every
+#' process and level, with no structure imposed between processes.
+#' @param opts list of allowed levels per process (named).
+frontier_lhs <- function(opts, n) {
+  g <- vapply(opts, function(o) o[sample.int(length(o))][sample(rep_len(seq_along(o), n))], integer(n))
+  matrix(as.integer(g), n, length(opts), dimnames = list(NULL, names(opts)))
+}
+
+#' Anchor portfolios: both ends of the range, the base, one process changed at a time
+frontier_anchors <- function(opts, base) {
+  lo <- vapply(opts, min, integer(1)); hi <- vapply(opts, max, integer(1))
+  one <- function(from, to) do.call(rbind, lapply(seq_along(opts), function(j) {
+    lv <- setdiff(opts[[j]], from[j])
+    if (!length(lv)) return(NULL)
+    r <- matrix(from, length(lv), length(from), byrow = TRUE); r[, j] <- lv; r
+  }))
+  a <- rbind(lo, hi, as.integer(base[names(opts)]), one(lo), one(hi))
+  storage.mode(a) <- "integer"
+  dimnames(a) <- list(NULL, names(opts))
+  a
+}
+
+#' Every portfolio that differs from one of `rows` in a single process
+frontier_neighbours <- function(rows, opts) {
+  out <- lapply(seq_along(opts), function(j) do.call(rbind, lapply(opts[[j]], function(l) {
+    r <- rows[rows[, j] != l, , drop = FALSE]; r[, j] <- l; r
+  })))
+  do.call(rbind, out)
+}
+
+#' Run code with a fixed random seed, leaving the caller's stream untouched
+with_seed <- function(seed, code) {
+  had <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
+  if (had) old <- get(".Random.seed", envir = globalenv())
+  on.exit(if (had) assign(".Random.seed", old, envir = globalenv()) else
+    if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) rm(".Random.seed", envir = globalenv()))
+  set.seed(seed)
+  code
+}
+
+#' Evaluate every combination of maturity targets, or a representative sample
+#' @param cfg scenario values (levers); acceleration is not applied.
+#' @param max_combos up to this many combinations, every one is evaluated.
+#' @param n_sample above it, the size of the Latin hypercube sample.
+#' @param max_rounds cap on the frontier search rounds.
+#' @return list(points = data frame idx, investment, value, npv, roi, cloud (in the
+#'   density cloud), src ("all", "sample", "anchor", "search", "scenario");
+#'   targets = matrix combination x process; frontier, frontier_roi = row indices;
+#'   n = rows evaluated; n_total = all combinations; sampled; base; eval; opts).
+frontier_enumerate <- function(data, graph, cfg, base = cfg, max_combos = 5e5, n_sample = 1e5,
+                               seed = 1L, max_rounds = 30) {
+  p <- data$process
+  opts <- lapply(seq_len(nrow(p)), function(i) as.integer(p$current_level[i]:5))
+  names(opts) <- p$id
+  n_total <- prod(as.numeric(lengths(opts)))
+  ev <- frontier_evaluator(data, graph, cfg, base)
+  sampled <- n_total > max_combos
+  if (!sampled) {
+    grid <- as.matrix(expand.grid(opts, KEEP.OUT.ATTRS = FALSE))
+    storage.mode(grid) <- "integer"
+    colnames(grid) <- p$id
+    src <- rep("all", nrow(grid))
+  } else {
+    smp <- with_seed(seed, frontier_lhs(opts, n_sample))
+    anc <- frontier_anchors(opts, stats::setNames(as.integer(p$target_level), p$id))
+    grid <- rbind(smp, anc)
+    src <- c(rep("sample", nrow(smp)), rep("anchor", nrow(anc)))
+    keep <- !duplicated(row_keys(grid))
+    grid <- grid[keep, , drop = FALSE]; src <- src[keep]
+  }
+  pts <- ev(grid)
+
+  if (sampled) {
+    keys <- row_keys(grid)
+    done <- integer(0)
+    for (r in seq_len(max_rounds)) {
+      seeds <- setdiff(union(frontier_rows(pts), frontier_rows(pts, "roi")), done)
+      if (!length(seeds)) break
+      done <- c(done, seeds)
+      nb <- frontier_neighbours(grid[seeds, , drop = FALSE], opts)
+      nk <- row_keys(nb)
+      new <- !duplicated(nk) & !(nk %in% keys)
+      if (!any(new)) next
+      grid <- rbind(grid, nb[new, , drop = FALSE]); keys <- c(keys, nk[new])
+      src <- c(src, rep("search", sum(new)))
+      pts <- rbind(pts, ev(nb[new, , drop = FALSE]))
+    }
   }
 
-  pts <- data.frame(idx = seq_len(nrow(grid)), investment = cost, value = value,
-                    npv = value_npv - cost_npv,
-                    roi = ifelse(cost > 0, (value - cost) / cost, NA_real_))
-  list(points = pts, targets = grid, frontier = frontier_rows(pts), frontier_roi = frontier_rows(pts, "roi"), n = nrow(grid),
-       reduced = n > max_combos,
+  pts <- cbind(idx = seq_len(nrow(grid)), pts, cloud = src %in% c("all", "sample"), src = src)
+  rownames(grid) <- NULL
+  list(points = pts, targets = grid, frontier = frontier_rows(pts), frontier_roi = frontier_rows(pts, "roi"),
+       n = nrow(grid), n_total = n_total, sampled = sampled, eval = ev, opts = opts,
        base = match_targets(grid, stats::setNames(p$target_level, p$id)))
+}
+
+#' Make sure a set of targets is among the evaluated points (the scenario may
+#' not be in a sample); the frontier is updated in case it belongs there.
+frontier_add <- function(fr, targets) {
+  if (is.null(targets) || !is.na(match_targets(fr$targets, targets))) return(fr)
+  row <- matrix(as.integer(targets[colnames(fr$targets)]), 1, dimnames = list(NULL, colnames(fr$targets)))
+  fr$targets <- rbind(fr$targets, row)
+  fr$n <- fr$n + 1L
+  fr$points <- rbind(fr$points, cbind(idx = fr$n, fr$eval(row), cloud = FALSE, src = "scenario"))
+  fr$frontier <- frontier_rows(fr$points)
+  fr$frontier_roi <- frontier_rows(fr$points, "roi")
+  fr
 }
 
 #' Rows on the efficient frontier
@@ -117,7 +245,7 @@ match_targets <- function(grid, targets) {
   match(paste(targets[colnames(grid)], collapse = "|"), key)
 }
 
-#' Investment vs NPV (or ROI): every combination (as density), the frontier, base and scenario
+#' Investment vs NPV (or ROI): every combination or the sample (as density), the frontier, base and scenario
 #' @param y "npv" or "roi". With ROI, portfolios under 5% of the largest
 #'   investment can have huge ratios: the axis is scaled on the others and
 #'   those sit on the top edge, labelled with their value.
@@ -128,6 +256,7 @@ frontier_chart <- function(fr, scen_row = NA, pick = NA, y = c("npv", "roi"), W 
   yv <- pts[[y]]
   if (y == "roi") yv <- yv * 100
   ok <- !is.na(yv)
+  cloud <- ok & (if (is.null(pts$cloud)) TRUE else pts$cloud)
   L <- 64; R <- 24; T <- 22; B <- 40
   xlo <- 0; xhi <- max(pts$investment) * 1.04
   ylo <- min(0, yv[ok]); yhi <- max(yv[ok], 0)
@@ -150,7 +279,7 @@ frontier_chart <- function(fr, scen_row = NA, pick = NA, y = c("npv", "roi"), W 
          sprintf('<text class="ch-ax ttl" x="%d" y="%d" text-anchor="start">%s</text>', L - 40, 10,
                  if (y == "roi") paste0("ROI, %", if (clipped) " (top clipped)" else "") else "NPV, $M"))
   # density: one square per occupied cell
-  cx <- floor((sx(pts$investment[ok]) - L) / 6); cy <- floor((sy(yv[ok]) - T) / 6)
+  cx <- floor((sx(pts$investment[cloud]) - L) / 6); cy <- floor((sy(yv[cloud]) - T) / 6)
   cell <- table(paste(cx, cy))
   xy <- do.call(rbind, strsplit(names(cell), " "))
   a <- pmin(1, 0.25 + 0.75 * log1p(as.vector(cell)) / log1p(max(cell)))

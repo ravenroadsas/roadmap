@@ -5,10 +5,12 @@
 mod_frontier_server <- function(id, data, graph, scenario, apply, goto) {
   moduleServer(id, function(input, output, session) {
     p <- data$process
-    fr <- reactive({
+    fr_all <- reactive({
       sc <- scenario()
       frontier_enumerate(data, graph, sc$cfg, sc$base)
     }) |> shiny::bindCache(scenario()$cfg)
+    # a sample may not hold the scenario's targets: evaluate and add them
+    fr <- reactive(frontier_add(fr_all(), scenario()$targets))
     scen_row <- reactive(match_targets(fr()$targets, scenario()$targets))
     axis <- reactive(if (identical(input$axis, "roi")) "roi" else "npv")
     front <- reactive(if (axis() == "roi") fr()$frontier_roi else fr()$frontier)
@@ -23,7 +25,11 @@ mod_frontier_server <- function(id, data, graph, scenario, apply, goto) {
       fig <- function(label, value, sub) tags$div(class = "fig", tags$div(class = "fig-l", label),
                                                   tags$div(class = "fig-v", value), tags$div(class = "fig-s", sub))
       tags$div(class = "figs",
-        fig("Combinations", formatC(f$n, format = "d", big.mark = ","), if (f$reduced) "current, base or M5 per process" else "every level per process"),
+        if (f$sampled) fig("Combinations", formatC(f$n_total, format = "f", digits = 0, big.mark = ","),
+          sprintf("too many to list: %s sampled (Latin hypercube) + %s found by frontier search",
+                  formatC(sum(f$points$src == "sample"), format = "d", big.mark = ","),
+                  formatC(sum(f$points$src != "sample"), format = "d", big.mark = ",")))
+        else fig("Combinations", formatC(f$n, format = "d", big.mark = ","), "every level per process, all evaluated"),
         fig("On the frontier", length(front()), if (axis() == "roi") "best ROI for investing at least that much"
             else "no other costs less and has a higher NPV"),
         if (axis() == "roi") fig("Highest ROI", fmt_pct(pts$roi[b]), sprintf("for %s invested \u00b7 NPV %s", fmt_musd(pts$investment[b], 0), fmt_musd(pts$npv[b], 0)))

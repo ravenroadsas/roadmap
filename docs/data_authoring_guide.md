@@ -33,7 +33,7 @@ INVESTMENT → ENABLER ─────┴──► MILESTONE ──► METRIC �
 - **Ready date** of a milestone: the latest go-live across its required enablers and their prerequisites; **late** when after its due month (red). A process reaches level L when its milestones up to L are ready.
 - **Metric value**: as its linked milestones become ready, the metric climbs its curve from the current level. Each step adds (curve(L) − curve(previous)) / (curve(M5) − curve(current)) of `value_musd`, ramped over the adoption time, × realisation × driver (oil price or FTE cost).
 - **Cost per year**: capex spread over the build; people cost during the build, partner staff at a premium; opex from go-live to the horizon.
-- **Frontier**: every combination of targets is evaluated to find the ones with the best NPV for their investment.
+- **Frontier**: every combination of targets is evaluated (or, with many processes, a balanced sample plus a search along the frontier) to find the ones with the best NPV for their investment.
 
 ### 1.2 Maturity levels
 
