@@ -95,13 +95,15 @@ cashflow_workbook <- function(path, data, model, base = model$cfg, label = "Scen
 
   about <- data.frame(item = c(
       "Scenario", "Exported", "Currency", "Investment (cost to horizon)", "Value to horizon", "Net present value",
-      "ROI", "Payback year", "Discount rate", "Discounting", "Horizon",
+      "ROI", "Payback year", "Discount rate", "Discounting", "Basis", "Horizon",
       "Value formula", "Value step", "Cost formula", "People cost", "Scope"),
     value = c(
       label, format(Sys.time(), "%Y-%m-%d %H:%M"), "$M, nominal",
       sprintf("%.3f", p$total_cost), sprintf("%.3f", p$total_value), sprintf("%.3f", p$npv),
       if (is.na(p$roi)) "" else sprintf("%.4f", p$roi), if (is.na(p$payback)) "not within horizon" else as.character(p$payback),
-      sprintf("%.4f", cfg$discount_rate), sprintf("factor = 1 / (1 + rate)^(year - %d), year-end convention on yearly totals", model$start),
+      sprintf("%.4f", cfg$discount_rate), sprintf("factor = 1 / (1 + rate)^(year - %d), year-end convention on yearly totals; years before %d are compounded (factor > 1)", model$valuation_year, model$valuation_year),
+      if (isTRUE(model$since)) sprintf("since %d: every cost from the first enabler's start and the value of the steps already taken (start level to current level)", model$start)
+      else sprintf("point forward from January %d: earlier costs are sunk and value already reached is the baseline; opex of systems built before keeps counting", model$valuation_year),
       as.character(cfg$horizon_end),
       "metric value per year = value_musd x realization x driver factor x sum over steps (step share x adoption ramp); see Value_by_metric, Value_steps",
       "step share = (curve(level) - curve(previous level)) / (curve(M5) - curve(current level)); ramp = linear from the step date over adoption_years, averaged over the four quarters of the year",
@@ -126,6 +128,7 @@ cashflow_workbook <- function(path, data, model, base = model$cfg, label = "Scen
   cv <- model$graph$curves
   vm <- data.frame(metric_id = mt$id, name = mt$name, process_id = mt$process_id, unit = mt$unit,
                    baseline = mt$baseline, target_at_M5 = mt$target, value_musd_to_M5 = mt$value_musd,
+                   value_past_musd = mt$value_past_musd,
                    value_driver = mt$value_driver, driver_factor = dfac, realization = cfg$realization,
                    full_value = mt$value_musd * cfg$realization * dfac, curve_id = mt$curve_id,
                    curve_at_current = cv[cbind(match(mt$curve_id, rownames(cv)), cur)], current_level = lvl(cur),
@@ -136,7 +139,8 @@ cashflow_workbook <- function(path, data, model, base = model$cfg, label = "Scen
     st <- model$steps[[k]]
     if (!nrow(st)) return(NULL)
     data.frame(metric_id = k, level = lvl(st$level), reached = round(st$t, 4), reached_quarter = q_of(st$t),
-               step_share = st$delta, step_value_at_full_adoption = vm$full_value[vm$metric_id == k] * st$delta,
+               history = st$past, step_share = st$delta,
+               step_value_at_full_adoption = st$amount * cfg$realization * vm$driver_factor[vm$metric_id == k],
                adoption_years = cfg$adoption_years, stringsAsFactors = FALSE)
   }))
   if (is.null(steps)) steps <- data.frame(metric_id = character(0))

@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS process (
   name           VARCHAR NOT NULL,
   owner          VARCHAR,
   current_level  INTEGER NOT NULL,                 -- 1..5 (M1 manual .. M5 adaptive)
-  target_level   INTEGER NOT NULL                  -- base-case target
+  target_level   INTEGER NOT NULL,                 -- base-case target
+  start_level    INTEGER                           -- level at the start of the history (NULL = current)
 );
 
 CREATE TABLE IF NOT EXISTS milestone (             -- step change on the way to a maturity level
@@ -39,6 +40,7 @@ CREATE TABLE IF NOT EXISTS metric (                -- measured outcome that crea
   baseline      DOUBLE,                            -- today
   target        DOUBLE,                            -- at full impact (M5)
   value_musd    DOUBLE DEFAULT 0,                  -- annual value, current level -> M5
+  value_past_musd DOUBLE,                          -- annual value, start level -> current (NULL = same rate)
   value_driver  VARCHAR NOT NULL DEFAULT 'none',
   curve_id      VARCHAR NOT NULL REFERENCES curve(id)
 );

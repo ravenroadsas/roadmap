@@ -32,6 +32,18 @@ INVESTMENT → ENABLER ─────┴──► MILESTONE ──► METRIC �
 - **Scope**: milestones at or below each process's target; the enablers they require, with their foundations, are the investment.
 - **Ready date** of a milestone: the latest go-live across its required enablers and their prerequisites; **late** when after its due month (red). A process reaches level L when its milestones up to L are ready.
 - **Metric value**: as its linked milestones become ready, the metric climbs its curve from the current level. Each step adds (curve(L) − curve(previous)) / (curve(M5) − curve(current)) of `value_musd`, ramped over the adoption time, × realisation × driver (oil price or FTE cost).
+
+### History (what got you to today)
+
+Past work (e.g. 2022–2026) can be loaded with the same sheets, with its real cost and value:
+- **process `start_level`** (optional): the level at the start of the history. Milestones above it and up to `current_level` are history. Empty = `current_level` (no history value).
+- **History milestones**: level between `start_level` + 1 and `current_level`, past due dates, linked to the enablers that delivered them (and to the metrics they moved).
+- **History enablers**: real dates, capex, opex and their own concept with its real FTE. Do not put past enablers in a concept that also has future enablers: a concept's FTE is spread over all its enablers. Enablers that go live before the valuation date are never accelerated.
+- **metric `value_past_musd`** (optional): annual $M of the steps already taken. Empty = the same $ per point of the impact curve as `value_musd`.
+- **config `valuation_year`**: the valuation date (1 January). The Scenario view's **Figures** switch picks the basis:
+  - *Point forward*: only cash flows from the valuation date. Earlier costs are sunk, value already reached is the baseline, but the opex of systems already built keeps counting, so yearly cost matches the budget.
+  - *Since the start*: every cost from the first enabler's start and the value of the history steps too.
+  - Both give NPV in money of the valuation date: later years discounted, earlier ones compounded at the same rate. The frontier follows the same switch.
 - **Cost per year**: capex spread over the build; people cost during the build, partner staff at a premium; opex from go-live to the horizon.
 - **Frontier**: every combination of targets is evaluated (or, with many processes, a balanced sample plus a search along the frontier) to find the ones with the best NPV for their investment.
 
@@ -70,6 +82,7 @@ Rules for every sheet:
 | `owner` | text | Accountable **role**, never a person's name. Spell the same role the same way everywhere. |
 | `current_level` | M1–M5 | Maturity today, from the six dimensions above. Explain the assessment in the notes. |
 | `target_level` | M1–M5 | Base-case target, at or above `current_level`: the highest level worth reaching given value, feasibility and risk. |
+| `start_level` | M1–M5, optional | Level at the start of the history (e.g. January 2022), at or below `current_level`. Empty = `current_level`. |
 
 Output a process row to set or change its levels (or when asked to create or rename it).
 
@@ -110,6 +123,7 @@ Rules:
 | `name` | text | What is measured: *Deferred production*, *Employees per 100 wells*. |
 | `unit`, `baseline`, `target` | text, number, number | Measure: value today and at full impact (**M5**). Give both or neither. |
 | `value_musd` | number | **Annual** value in $M of going from the current level to M5, before any realisation haircut. |
+| `value_past_musd` | number, optional | **Annual** value in $M of the steps already taken (start level to current level). Empty = same $ per point of the curve as `value_musd`. |
 | `value_driver` | text | `oil_price`, `fte_cost` or `none` (see 2.10). |
 | `curve_id` | text | An impact curve from the `curve` sheet (2.5). |
 
@@ -258,7 +272,7 @@ You don't change the config sheet. Use only these keys as a metric's `value_driv
 | `fte_cost` | Loaded cost per FTE, $k/yr (base 140) | comes from saved people time |
 | `none` | no scaling | is a fixed saving (contracts, inventory, fines avoided) |
 
-The other keys are not drivers: the levers `adoption_years`, `cost_multiplier`, `resource_multiplier`, and the fixed assumptions `realization`, `partner_premium`, `discount_rate`, `horizon_end`. If a metric needs a driver that doesn't exist (e.g. gas price), use `none`, and propose the new key in the notes.
+The other keys are not drivers: the levers `adoption_years`, `cost_multiplier`, `resource_multiplier`, and the fixed assumptions `realization`, `partner_premium`, `discount_rate`, `horizon_end`, `valuation_year`. If a metric needs a driver that doesn't exist (e.g. gas price), use `none`, and propose the new key in the notes.
 
 ---
 

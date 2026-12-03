@@ -23,6 +23,9 @@ mod_scenario_ui <- function(id, cfg_table, data) {
                        ticks = FALSE, sep = "", width = "100%"),
     tags$div(class = "lever-d", r$description))
   rm <- cfg_table[cfg_table$key == "resource_multiplier", ]
+  first <- floor(min(q_to_time(data$enabler$start_q)))
+  vy <- cfg_table$value[cfg_table$key == "valuation_year"]
+  has_history <- length(vy) == 1 && first < vy
   due_t <- due_to_time(data$milestone$due)
   qs <- seq(2026.75, 2031, by = 0.25)
   last_q <- ceiling(max(due_t) * 4) / 4
@@ -34,6 +37,14 @@ mod_scenario_ui <- function(id, cfg_table, data) {
                shiny::actionLink(ns("m_max"), "M5", class = "mini")),
       tags$div(class = "mats", lapply(seq_len(nrow(p)), function(i) maturity_input(ns, i, p[i, ]))),
       tags$div(class = "pane-h lev-h", tags$span("Levers"), shiny::actionLink(ns("reset"), "reset", class = "mini")),
+      if (has_history) tags$div(class = "lever",
+        tags$div(class = "lever-h", tags$span("Figures")),
+        shiny::radioButtons(ns("basis"), NULL, choices = stats::setNames(c("forward", "since"),
+          c(sprintf("Point forward, from %d", vy), sprintf("Since %d", first)))),
+        tags$div(class = "lever-d", sprintf(paste(
+          "Point forward: costs before %d are sunk, value already reached is the baseline; running costs of",
+          "systems already built still count. Since %d: the history's costs and value too.",
+          "Both are NPV in January %d money."), vy, first, vy))),
       lapply(seq_len(nrow(lev)), function(i) slider(lev[i, ])),
       tags$div(class = "lever",
         tags$div(class = "lever-h", tags$span("Acceleration")),

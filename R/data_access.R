@@ -113,7 +113,8 @@ INPUT_SPEC <- list(
     name = list("chr", TRUE, NA, "Process name"),
     owner = list("chr", TRUE, NA, "Accountable role (used as a filter)"),
     current_level = list("level", TRUE, NA, "Digital maturity today, M1 (manual) to M5 (adaptive)"),
-    target_level = list("level", TRUE, NA, "Target digital maturity in the base case (changed in the Scenario view)")),
+    target_level = list("level", TRUE, NA, "Target digital maturity in the base case (changed in the Scenario view)"),
+    start_level = list("level", FALSE, NA, "Digital maturity at the start of the history (e.g. January 2022); empty = current level. Milestones above it and up to the current level are history")),
   milestone = list(
     id = list("chr", TRUE, NA, "Milestone ID, e.g. R-P04-01"),
     process_id = list("chr", TRUE, NA, "Process that achieves it (accountable owner)"),
@@ -128,6 +129,7 @@ INPUT_SPEC <- list(
     baseline = list("num", FALSE, NA, "Value today (at the current level)"),
     target = list("num", FALSE, NA, "Value at full impact (M5)"),
     value_musd = list("num", FALSE, 0, "Annual value, $M, of going from the current level to M5 (100% impact)"),
+    value_past_musd = list("num", FALSE, NA, "Annual value, $M, of the steps already taken (start level to current level); empty = same $ per point of the curve as value_musd"),
     value_driver = list("chr", FALSE, "none", "oil_price, fte_cost or none"),
     curve_id = list("chr", TRUE, NA, "Impact curve: % of the impact reached at each maturity level")),
   metric_milestone = list(
@@ -319,6 +321,8 @@ validate_tables <- function(t, basic = TRUE) {
   c(probs,
     sprintf("process %s: target level M%s is below its current level M%s", p$id, p$target_level, p$current_level)[
       ok_lvl(p$current_level) & ok_lvl(p$target_level) & p$target_level < p$current_level],
+    if (!is.null(p$start_level)) sprintf("process %s: start level M%s is above its current level M%s", p$id, p$start_level, p$current_level)[
+      ok_lvl(p$current_level) & ok_lvl(p$start_level) & p$start_level > p$current_level],
     sprintf("metric %s: a measure needs both baseline and target", m$id)[half],
     sprintf("metric %s: value_driver '%s' must be oil_price, fte_cost or none", m$id, m$value_driver)[
       !m$value_driver %in% c("oil_price", "fte_cost", "none")],

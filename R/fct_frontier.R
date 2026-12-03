@@ -32,9 +32,9 @@
 frontier_evaluator <- function(data, graph, cfg, base = cfg) {
   p <- data$process
   cfg$resource_multiplier <- 1
-  start <- floor(min(q_to_time(data$enabler$start_q)))
-  years <- seq(start, cfg$horizon_end)
-  disc <- 1 / (1 + cfg$discount_rate)^(years - start)
+  my <- model_years(data, cfg)
+  years <- my$years
+  disc <- my$discount
   sched <- schedule(data$enabler, cfg)
   ready <- milestone_ready(graph, sched)
   parts <- cost_parts(data$enabler, cfg, years, sched)
@@ -64,7 +64,7 @@ frontier_evaluator <- function(data, graph, cfg, base = cfg) {
     tg <- stats::setNames(p$target_level, p$id)
     tg[procs[[i]]] <- row
     ins <- milestones_in_scope(data, tg)
-    st <- metric_steps(utils::modifyList(data, list(metric = mt[i, , drop = FALSE])), graph, ready, ins)
+    st <- metric_steps(utils::modifyList(data, list(metric = mt[i, , drop = FALSE])), graph, ready, ins, my$since)
     v <- value_profile(mt[i, , drop = FALSE], st, cfg, base, years)
     c(sum(v), sum(v * disc))
   }))

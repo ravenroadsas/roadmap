@@ -61,6 +61,7 @@ You do not compute these, but your numbers drive them, so keep them consistent.
 | **Cost per year** | capex spread evenly over the build; people during the build: internal FTE × `fte_cost` + SME FTE × `fte_cost` × `sme_cost_factor` + partner FTE × `fte_cost` × (1 + `partner_premium`) ($k → $M); opex from go-live to the horizon; everything × `cost_multiplier`. |
 | **Ready date** | A milestone is ready when its last required enabler or foundation goes live; **late** when after the end of its due month (allowed, shown in red). A process reaches level L when its milestones above the current level and up to L are ready; a level with no milestone is reached with the next one up. |
 | **Metric steps** | A metric climbs through the levels of its linked, pursued milestones; it reaches level L when every linked milestone up to L is ready. Each step adds share = (curve(L) − curve(previous)) / (curve(M5) − curve(current)). Staying at the current level gives 0; reaching M5 gives 100%. |
+| **Basis** | config `valuation_year` (1 January). Point forward: cash flows from that date; earlier costs sunk, value already reached is the baseline, opex of systems already built counts. Since the start: history cost and value too (steps from `start_level`). NPV in money of the valuation date either way. |
 | **Value per year** | `value_musd` × `realization` × driver factor (scenario price or FTE cost ÷ base) × Σ steps (share × adoption ramp). The ramp goes linearly from 0 at the step date to 1 after `adoption_years`, averaged over the quarters of each year. |
 | **NPV, ROI, payback** | Net = value − cost per year, from the first enabler start year to `horizon_end`. NPV discounts yearly net by 1 / (1 + `discount_rate`)^(year − start year). ROI = (total value − total cost) / total cost. Payback = first year the cumulative net is ≥ 0. |
 | **Acceleration** | Optional: more resources r shorten an enabler to duration × r^(−scalability) (start fixed) and scale its effort by r^(1 − scalability); the app can solve r per enabler so that pursued milestones meet their due dates. |
@@ -157,6 +158,7 @@ General rules:
 | `name` | text | Process name |
 | `owner` | text | Accountable **role**, never a person's name |
 | `current_level` | M1–M5 | Maturity today, from the six dimensions |
+| `start_level` | M1–M5, optional | Maturity at the start of the history (e.g. January 2022); empty = `current_level`. Milestones above it and up to `current_level` are history |
 | `target_level` | M1–M5 | Base-case target, at or above the current level |
 
 ### 3.2 `milestone`
@@ -176,6 +178,7 @@ General rules:
 | `name` | text | What is measured |
 | `unit`, `baseline`, `target` | text, number, number | Today and at full impact (M5); both or neither |
 | `value_musd` | number | **Annual** $M from the current level to M5 at full adoption, before realisation; 0 if none |
+| `value_past_musd` | number, optional | **Annual** $M of the steps already taken (start level to current); empty = same $ per curve point as `value_musd` |
 | `value_driver` | text | `oil_price` (value moves with the commodity price lever), `fte_cost` (saved people time, moves with the loaded FTE cost) or `none` (fixed saving). Default `none`. |
 | `curve_id` | text | A curve from the `curve` sheet |
 
@@ -365,7 +368,8 @@ The app refuses a workbook with any **blocking** problem and lists them all (she
 **Blocking**
 - A required sheet or column is missing; a required value is empty; a duplicate ID or duplicate link.
 - A value of the wrong type: number, quarter `YYYYQn`, month `YYYY-MM`, level `M1`–`M5`.
-- `current_level` above `target_level`.
+- `current_level` above `target_level`, or `start_level` above `current_level`.
+- History enablers sharing a concept with future enablers (the concept's FTE would be spread over both).
 - A metric with only one of baseline / target; a `value_driver` other than `oil_price`, `fte_cost`, `none`; an unknown `curve_id`.
 - A curve with values outside 0–100 or decreasing.
 - `enabler_group` not in `people`, `digital`, `data`, `infra`; `cost_basis` not `fixed` or `per_process`.

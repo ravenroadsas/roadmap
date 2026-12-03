@@ -43,6 +43,10 @@ prepare_data <- function(tables) {
   mt$measured <- !is.na(mt$baseline) & !is.na(mt$target)
   tables$metric <- mt
   for (k in c("current_level", "target_level")) tables$process[[k]] <- as.integer(tables$process[[k]])
+  sl <- if (is.null(tables$process$start_level)) NA_integer_ else suppressWarnings(as.integer(tables$process$start_level))
+  tables$process$start_level <- ifelse(is.na(sl), tables$process$current_level, sl)
+  if (is.null(tables$metric$value_past_musd)) tables$metric$value_past_musd <- NA_real_
+  tables$metric$value_past_musd <- suppressWarnings(as.numeric(tables$metric$value_past_musd))
   tables$milestone$level <- as.integer(tables$milestone$level)
   tables$enabler$level <- as.integer(tables$enabler$level)
   tables
@@ -83,6 +87,8 @@ schedule <- function(enabler, cfg, resources = NULL) {
     r <- pmax(1, ifelse(is.na(resources[enabler$id]), 1, resources[enabler$id]))
   }
   r_e <- ifelse(sc > 0, r, 1)                         # no resources wasted on rigid enablers
+  vy <- cfg$valuation_year
+  if (!is.null(vy) && !is.na(vy)) r_e[f_plan <= vy + 1e-9] <- 1  # finished before the valuation date: history
   d <- pmax(d_plan * r_e^(-sc), pmin(d_plan, 0.25))
   data.frame(id = enabler$id, start = s, end_plan = f_plan, end = s + d,
              duration_plan = d_plan, duration = d, scalability = sc,
@@ -217,23 +223,46 @@ process_path <- function(data, ready, targets) {
 #' (curve(L) - curve(previous)) / (curve(M5) - curve(current)) of the
 #' metric's value, so a process at M5 gets 100% and staying at the current
 #' level gets 0%.
-#' @return list by metric of data frames (level, t, delta).
-metric_steps <- function(data, graph, ready, in_scope) {
+#'
+#' With `since` (figures since the start of the history), the steps from the
+#' process's start level up to its current level are added too (past = TRUE).
+#' They are valued at the same $ per point of the curve, or share
+#' value_past_musd in proportion to the curve when it is given.
+#' @return list by metric of data frames (level, t, delta, amount, past):
+#'   delta = share of value_musd (the forward impact); amount = $M / yr at
+#'   full adoption, before realisation and driver.
+metric_steps <- function(data, graph, ready, in_scope, since = FALSE) {
   mt <- data$metric
   ms <- data$milestone
-  cur_of <- stats::setNames(data$process$current_level, data$process$id)
+  p <- data$process
+  cur_of <- stats::setNames(p$current_level, p$id)
+  start_of <- stats::setNames(if (is.null(p$start_level)) p$current_level else p$start_level, p$id)
+  vpast <- if (is.null(mt$value_past_musd)) rep(NA_real_, nrow(mt)) else mt$value_past_musd
+  none <- data.frame(level = integer(0), t = numeric(0), delta = numeric(0), amount = numeric(0), past = logical(0))
   out <- lapply(seq_len(nrow(mt)), function(i) {
     cur <- cur_of[[mt$process_id[i]]]
+    s0 <- if (since) min(start_of[[mt$process_id[i]]], cur) else cur
+    vm <- ifelse(is.na(mt$value_musd[i]), 0, mt$value_musd[i])
     cv <- graph$curves[mt$curve_id[i], ]
     span <- cv[5] - cv[cur]
     k <- graph$metric_ms[[mt$id[i]]]
     k <- k[in_scope[k]]
     lv <- ms$level[match(k, ms$id)]
-    steps <- sort(unique(lv[lv > cur]))
-    if (!length(steps) || span <= 1e-9) return(data.frame(level = integer(0), t = numeric(0), delta = numeric(0)))
+    steps <- sort(unique(lv[lv > s0]))
+    if (!length(steps)) return(none)
     t <- vapply(steps, function(l) max(ready[k[lv <= l]]), numeric(1))
-    prev <- c(cur, utils::head(steps, -1))
-    data.frame(level = steps, t = t, delta = unname((cv[steps] - cv[prev]) / span))
+    prev <- c(s0, utils::head(steps, -1))
+    past <- steps <= cur
+    rise <- unname(cv[steps] - cv[prev])
+    delta <- if (span > 1e-9) rise / span else rep(0, length(steps))
+    amount <- vm * delta
+    if (any(past) && !is.na(vpast[i])) {
+      pr <- rise[past]
+      amount[past] <- vpast[i] * (if (sum(pr) > 1e-9) pr / sum(pr) else rep(1 / length(pr), length(pr)))
+    }
+    if (span <= 1e-9 && !any(past)) return(none)
+    delta[past] <- if (vm > 0) amount[past] / vm else 0
+    data.frame(level = steps, t = t, delta = delta, amount = amount, past = past)
   })
   stats::setNames(out, mt$id)
 }
@@ -241,24 +270,30 @@ metric_steps <- function(data, graph, ready, in_scope) {
 #' Yearly value of each metric
 #'
 #' Full value = value_musd x realisation x driver factor (from current
-#' level to M5). Each step up the curve ramps linearly to its share of the
+#' level to M5); each step carries its share of it (and history steps, with
+#' `since`, their own amount). Each step up the curve ramps linearly to its share of the
 #' full value over the adoption time, from the date the step is reached.
 #' Evaluated quarterly, averaged per year.
 #' @return matrix metric x year, with attributes run_rate and impact.
 value_profile <- function(metric, steps, cfg, base, years) {
-  vm <- ifelse(is.na(metric$value_musd), 0, metric$value_musd)
-  full <- vm * cfg$realization * driver_factor(metric$value_driver, cfg, base)
+  fac <- cfg$realization * driver_factor(metric$value_driver, cfg, base)
   a <- max(cfg$adoption_years, 1e-6)
   q <- as.vector(outer((0:3 + 0.5) / 4, years, "+"))
   out <- t(vapply(seq_len(nrow(metric)), function(i) {
     st <- steps[[metric$id[i]]]
     if (!nrow(st)) return(numeric(length(years)))
-    ramp <- Reduce(`+`, lapply(seq_len(nrow(st)), function(j) st$delta[j] * pmin(1, pmax(0, (q - st$t[j]) / a))))
-    full[i] * colMeans(matrix(ramp, nrow = 4))
+    am <- if (is.null(st$amount)) st$delta * ifelse(is.na(metric$value_musd[i]), 0, metric$value_musd[i]) else st$amount
+    ramp <- Reduce(`+`, lapply(seq_len(nrow(st)), function(j) am[j] * pmin(1, pmax(0, (q - st$t[j]) / a))))
+    fac[i] * colMeans(matrix(ramp, nrow = 4))
   }, numeric(length(years))))
   out <- matrix(out, nrow = nrow(metric), dimnames = list(metric$id, years))
-  impact <- vapply(metric$id, function(k) sum(steps[[k]]$delta), 0)
-  attr(out, "run_rate") <- stats::setNames(full * impact, metric$id)
+  impact <- vapply(metric$id, function(k) { st <- steps[[k]]; sum(st$delta[!(if (is.null(st$past)) FALSE else st$past)]) }, 0)
+  run <- vapply(seq_len(nrow(metric)), function(i) {
+    st <- steps[[metric$id[i]]]
+    if (!nrow(st)) return(0)
+    fac[i] * sum(if (is.null(st$amount)) st$delta * ifelse(is.na(metric$value_musd[i]), 0, metric$value_musd[i]) else st$amount)
+  }, 0)
+  attr(out, "run_rate") <- stats::setNames(run, metric$id)
   attr(out, "impact") <- impact
   out
 }
@@ -288,6 +323,29 @@ scope_factors <- function(data, graph, in_scope) {
   list(factor = stats::setNames(f, ids), n = stats::setNames(n, ids), N = stats::setNames(N, ids))
 }
 
+#' Years, valuation date and discount factors
+#'
+#' Two bases (cfg$since):
+#' * point forward (default): only cash flows from the valuation date
+#'   (cfg$valuation_year, 1 January) count. Costs already incurred are sunk;
+#'   running costs (opex) of systems built before keep counting, so the
+#'   yearly cost matches the budget. Value already reached is the baseline.
+#' * since the start of the history: every cash flow from the first enabler's
+#'   start, and the value of the steps already taken (start level to today).
+#' In both, NPV is in money of the valuation date: later years are
+#' discounted, earlier ones compounded at the same rate.
+#' Without valuation_year it is the first enabler's start year.
+model_years <- function(data, cfg) {
+  first <- floor(min(q_to_time(data$enabler$start_q)))
+  vy <- cfg$valuation_year
+  vy <- if (is.null(vy) || is.na(vy)) first else as.integer(vy)
+  since <- isTRUE(as.logical(cfg$since %||% FALSE))
+  start <- if (since) min(first, vy) else vy
+  years <- seq(start, cfg$horizon_end)
+  list(years = years, start = start, valuation_year = vy, first = first, since = since,
+       discount = 1 / (1 + cfg$discount_rate)^(years - vy))
+}
+
 #' Run the full model for one scenario
 #' @param cfg named list of parameter values (scenario).
 #' @param base named list of base-case values (for driver factors).
@@ -295,8 +353,9 @@ scope_factors <- function(data, graph, in_scope) {
 #' @param targets optional maturity targets by process (base targets otherwise).
 #' @param scope optional process ids in scope; the others stay at their current level.
 run_model <- function(data, graph, cfg, base = cfg, resources = NULL, targets = NULL, scope = NULL) {
-  start <- floor(min(q_to_time(data$enabler$start_q)))
-  years <- seq(start, cfg$horizon_end)
+  my <- model_years(data, cfg)
+  start <- my$start
+  years <- my$years
   tg <- effective_targets(data, targets, scope)
   sched <- schedule(data$enabler, cfg, resources)
   ready <- milestone_ready(graph, sched)
@@ -304,14 +363,15 @@ run_model <- function(data, graph, cfg, base = cfg, resources = NULL, targets = 
   parts <- cost_parts(data$enabler, cfg, years, sched)
   full_cost <- parts$capex + parts$people + parts$opex
   sf <- scope_factors(data, graph, ins)
-  steps <- metric_steps(data, graph, ready, ins)
+  steps <- metric_steps(data, graph, ready, ins, my$since)
   value <- value_profile(data$metric, steps, cfg, base, years)
   end <- stats::setNames(sched$end, sched$id)
   # cost shared among the in-scope milestones only
   fl <- graph$flow[, ins, drop = FALSE]
   alloc <- fl / ifelse(rowSums(fl) > 0, rowSums(fl), 1)
   list(
-    cfg = cfg, years = years, start = start, resources = resources, scope = scope,
+    cfg = cfg, years = years, start = start, valuation_year = my$valuation_year, since = my$since,
+    history_start = my$first, resources = resources, scope = scope,
     targets = tg, in_scope = ins, schedule = sched, ready = ready,
     path = process_path(data, ready, tg), steps = steps,
     issues = date_issues(data, end),
@@ -325,7 +385,7 @@ run_model <- function(data, graph, cfg, base = cfg, resources = NULL, targets = 
       st <- steps[[k]]
       if (nrow(st)) max(st$level) else data$process$current_level[match(data$metric$process_id[data$metric$id == k], data$process$id)]
     }, 0L),
-    discount = 1 / (1 + cfg$discount_rate)^(years - start),
+    discount = my$discount,
     graph = graph
   )
 }

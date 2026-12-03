@@ -15,16 +15,25 @@ headline <- function(data, model, compare = NULL, note = NULL) {
   fig <- function(label, value, sub, d = NULL) tags$div(class = "fig",
     tags$div(class = "fig-l", label), tags$div(class = "fig-v", value, d), tags$div(class = "fig-s", sub))
   n_late <- nrow(model$late)
+  span <- if (identical(model$start, model$valuation_year) || is.null(model$valuation_year)) paste("to", h) else paste0(model$start, "\u2013", h)
   tags$div(class = "figs",
-    fig("Investment", fmt_musd(p$total_cost, 0), paste("to", h), delta(p$total_cost, compare$total_cost, good_up = FALSE)),
-    fig("Value", fmt_musd(p$total_value, 0), paste("realised to", h), delta(p$total_value, compare$total_value)),
-    fig("Net present value", fmt_musd(p$npv, 0), fmt_pct(model$cfg$discount_rate), delta(p$npv, compare$npv)),
+    fig("Investment", fmt_musd(p$total_cost, 0), span, delta(p$total_cost, compare$total_cost, good_up = FALSE)),
+    fig("Value", fmt_musd(p$total_value, 0), paste("realised", span), delta(p$total_value, compare$total_value)),
+    fig("Net present value", fmt_musd(p$npv, 0), paste0(fmt_pct(model$cfg$discount_rate), " \u00b7 ", basis_label(model)), delta(p$npv, compare$npv)),
     fig("All milestones ready", q_of(p$last_ready),
         if (n_late) tags$span(class = "neg", sprintf("%d late", n_late)) else if (is.na(p$last_ready)) "no milestone in scope" else "all on time",
         if (!is.null(compare) && !is.na(p$last_ready) && !is.na(compare$last_ready) && abs(p$last_ready - compare$last_ready) > 0.01)
           tags$span(class = paste("fig-d", if (p$last_ready < compare$last_ready) "pos" else "neg"),
                     sprintf("%+.0f mo", (p$last_ready - compare$last_ready) * 12))),
     if (!is.null(note)) tags$div(class = "fig-note", note))
+}
+
+#' Which cash flows the figures count, in a few words
+basis_label <- function(model) {
+  vy <- model$valuation_year
+  if (is.null(vy)) return("")
+  if (isTRUE(model$since) && model$start < vy) sprintf("since %d, in %d money", model$start, vy)
+  else sprintf("from Jan %d", vy)
 }
 
 nice_ticks <- function(a, b, n = 4) {

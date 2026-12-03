@@ -29,6 +29,7 @@ mod_scenario_server <- function(id, data, graph, cfg_table, apply = NULL) {
       v <- base
       for (k in levers) v[[k]] <- input[[k]] %||% base[[k]]
       v$resource_multiplier <- if (identical(input$acc, "more")) input$rm %||% 2 else 1
+      v$since <- identical(input$basis, "since")
       v
     }) |> shiny::debounce(200)
 
@@ -43,7 +44,7 @@ mod_scenario_server <- function(id, data, graph, cfg_table, apply = NULL) {
     scenario <- reactive(list(cfg = cfg(), base = base, targets = targets(),
                               resources = if (is.null(solved())) NULL else solved()$resources))
     model <- reactive(run_model(data, graph, scenario()$cfg, base, scenario()$resources, targets()))
-    base_model <- reactive(run_model(data, graph, base, base))
+    base_model <- reactive(run_model(data, graph, utils::modifyList(base, list(since = cfg()$since)), base))
 
     output$headline <- shiny::renderUI({
       n <- sum(targets() != p$target_level)

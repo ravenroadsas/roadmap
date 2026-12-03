@@ -121,7 +121,7 @@ detail_metric <- function(data, model, id) {
     tags$ul(class = "elist", lapply(seq_len(nrow(ms)), function(i) tags$li(
       sel_link("milestone", ms$id[i], ms$name[i]),
       tags$span(class = "emeta", lvl(ms$level[i]), if (!model$in_scope[[ms$id[i]]]) " \u00b7 out")))),
-    if (nrow(st)) tags$p(class = "d-hint", paste(sprintf("%s from %s (+%s)", lvl(st$level), q_of(st$t), fmt_pct(st$delta)), collapse = " \u00b7 "))
+    if (nrow(st)) tags$p(class = "d-hint", paste(sprintf("%s from %s (+%s%s)", lvl(st$level), q_of(st$t), fmt_pct(st$delta), ifelse(st$past, ", history", "")), collapse = " \u00b7 "))
   )
 }
 
