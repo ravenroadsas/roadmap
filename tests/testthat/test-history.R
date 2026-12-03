@@ -81,3 +81,16 @@ test_that("a start level above the current level is flagged", {
   t <- history_tables(); t$process$start_level <- c(3, NA)
   expect_true(any(grepl("start level M3 is above its current level M2", validate_tables(t))))
 })
+
+test_that("history_path dates the levels between the start level and today; the payload carries it", {
+  d <- prepare_data(history_tables()); g <- build_graph(d)
+  m <- run_model(d, g, hcfg(), hcfg())
+  h <- history_path(d, m$ready)
+  expect_equal(h$process_id, "P1")
+  expect_equal(h$level, 2L)
+  expect_equal(h$t, unname(m$ready["S1"]))
+  pl <- viz_payload(d, m)
+  expect_equal(pl$processes$start, c(1L, 1L))
+  expect_length(pl$processes$hist[[1]], 1)
+  expect_length(pl$processes$hist[[2]], 0)
+})

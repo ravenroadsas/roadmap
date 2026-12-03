@@ -1,4 +1,4 @@
-/* Roadmap canvas v3: chronogram and value chain.
+/* Roadmap canvas v3: chronogram, value chain and delivery.
    Investment builds enablers; enablers and the process's target maturity
    make milestones possible; milestones move metrics up their impact curve;
    metrics create value. Runs in the browser: R sends a payload
@@ -22,7 +22,7 @@ function index(p){
   p.enablers.forEach(e=>PRE[e.id].forEach(x=>DEP[x]&&DEP[x].push(e.id)));
   p.milestones.forEach(m=>{m.metrics=arr(m.metrics);MS[m.id]=m});
   p.metrics.forEach(k=>{k.milestones=p.mlinks.filter(l=>l.metric===k.id).map(l=>l.milestone);MT[k.id]=k});
-  p.processes.forEach(x=>{x.path=arr(x.path);PR[x.id]=x});
+  p.processes.forEach(x=>{x.path=arr(x.path);x.hist=arr(x.hist);PR[x.id]=x});
   p.links=arr(p.links);p.mlinks=arr(p.mlinks);
 }
 function walk(ids,next){const out=new Set(),st=[...ids];while(st.length){const id=st.pop();(next[id]||[]).forEach(n=>{if(!out.has(n)){out.add(n);st.push(n)}})}return out}
@@ -152,10 +152,71 @@ function renderChain(H){
   box.innerHTML=`<svg width="${W}" height="${Ht}" viewBox="0 0 ${W} ${Ht}" role="img" aria-label="Value chain">${links.join('')}${nodes.join('')}</svg>`;
   q('.rm-legend').innerHTML='<span>Foundations are needed by enablers · enablers make milestones possible · milestones move metrics up their curve · metrics create value for processes</span><span>M = maturity level · $ = value per year at full adoption · dashed = prerequisite · on a selection, lighter enablers are foundations (needed by the enablers it requires)</span>'}
 
+/* ---------- delivery ---------- */
+// year of a go-live / ready time (end-of-quarter decimal, e.g. 2027.0 = end of 2026 Q4)
+const yearOf=t=>Math.floor(Math.ceil(t*4-1e-9)/4-0.25+1e-9);
+// a process's level at time t: start level, then history steps, then the scenario path
+function levelAt(pr,t){let l=pr.start==null?pr.cur:pr.start;
+  pr.hist.forEach(s=>{if(s.t!=null&&s.t<=t+1e-9)l=Math.max(l,s.level)});
+  if(t>=S.p.today||!pr.hist.length)l=Math.max(l,pr.cur);
+  pr.path.forEach(s=>{if(s.t==null||s.t<=t+1e-9)l=Math.max(l,s.level)});return l}
+function deliveryData(){
+  const p=S.p,ens=p.enablers.filter(e=>e.show),ms=p.milestones.filter(m=>m.show),prs=p.processes.filter(x=>x.show);
+  const ys=[...ens.map(e=>yearOf(e.t1)),...ms.map(m=>yearOf(m.t_ready))];
+  if(!ys.length)return null;
+  const y0=Math.min(...ys),y1=Math.max(...ys),rows=[];
+  for(let y=y0;y<=y1;y++){
+    const e=ens.filter(x=>yearOf(x.t1)===y),m=ms.filter(x=>yearOf(x.t_ready)===y),lv=[0,0,0,0,0];
+    prs.forEach(pr=>lv[levelAt(pr,y+1)-1]++);
+    rows.push({y,e,m,late:m.filter(x=>x.late).length,lv,avg:prs.length?lv.reduce((a,n,i)=>a+n*(i+1),0)/prs.length:NaN})}
+  return{rows,n:prs.length}}
+function renderDelivery(){
+  const p=S.p,box=q('.rm-viz'),W=Math.max(720,box.parentElement.clientWidth),D=deliveryData();
+  if(!D){box.innerHTML='<p class="hint">No milestone in scope.</p>';q('.rm-legend').innerHTML='';return}
+  const R=D.rows,L=44,Rm=16,H=210,T=18,B=26,n=R.length,cw=(W-L-Rm)/n;
+  const today=p.today,past=y=>y+1<=today+1e-9;
+  const ticks=(mx)=>{const st=mx<=5?1:mx<=10?2:mx<=25?5:10;const o=[];for(let v=0;v<=mx;v+=st)o.push(v);return o};
+  const frame=(mx,title,fmt)=>{const sy=v=>T+(1-v/mx)*(H-T-B);let o='';
+    ticks(mx).forEach(v=>{o+=`<line class="ch-grid" x1="${L}" x2="${W-Rm}" y1="${sy(v)}" y2="${sy(v)}"/><text class="c-axis" x="${L-8}" y="${sy(v)+3.5}" text-anchor="end">${fmt?fmt(v):v}</text>`});
+    R.forEach((r,i)=>{o+=`<text class="c-axis${past(r.y)?' d-past':''}" x="${L+cw*(i+.5)}" y="${H-8}" text-anchor="middle">${r.y}</text>`});
+    const tx=L+cw*(today-R[0].y);
+    if(today>R[0].y&&today<R[R.length-1].y+1)o+=`<line class="c-today" x1="${tx}" x2="${tx}" y1="${T-6}" y2="${H-B}"/><text class="c-today-t" x="${tx+4}" y="${T-2}">today</text>`;
+    return{o,sy}};
+  // 1. enablers live and milestones achieved per year
+  const mx1=Math.max(1,...R.map(r=>Math.max(r.e.length,r.m.length)));const top1=ticks(Math.ceil(mx1*1.1)).slice(-1)[0]<mx1?mx1:Math.ceil(mx1*1.1);
+  const f1=frame(top1);let b1=f1.o;const bw=Math.min(26,cw*.32);
+  const list=(xs,f)=>xs.slice(0,12).map(f).join('<br>')+(xs.length>12?`<br>… and ${xs.length-12} more`:'');
+  R.forEach((r,i)=>{const cx=L+cw*(i+.5),sy=f1.sy,base=sy(0);
+    if(r.e.length){const tip=`<b>${r.y}: ${r.e.length} enabler${r.e.length>1?'s':''} live</b><br>`+list(r.e,e=>esc(e.name));
+      b1+=`<rect class="d-en" x="${cx-bw-1}" y="${sy(r.e.length)}" width="${bw}" height="${base-sy(r.e.length)}" data-tip="${esc(tip)}"/><text class="d-n" x="${cx-bw/2-1}" y="${sy(r.e.length)-4}" text-anchor="middle">${r.e.length}</text>`}
+    if(r.m.length){const ok=r.m.length-r.late,tip=`<b>${r.y}: ${r.m.length} milestone${r.m.length>1?'s':''} achieved</b>${r.late?` (${r.late} late)`:''}<br>`+list(r.m,m=>esc(m.name)+(m.late?' · <b>late</b>':''));
+      b1+=`<g data-tip="${esc(tip)}"><rect class="d-ms" x="${cx+1}" y="${sy(ok)}" width="${bw}" height="${base-sy(ok)}"/>`+
+        (r.late?`<rect class="d-late" x="${cx+1.5}" y="${sy(r.m.length)+.5}" width="${bw-1}" height="${sy(ok)-sy(r.m.length)-1}"/>`:'')+
+        `<text class="d-n" x="${cx+1+bw/2}" y="${sy(r.m.length)-4}" text-anchor="middle">${r.m.length}</text></g>`}});
+  // 2. processes per maturity level at the end of each year
+  const f2=frame(Math.max(1,D.n));let b2=f2.o;const bw2=Math.min(44,cw*.6);
+  R.forEach((r,i)=>{const cx=L+cw*(i+.5),sy=f2.sy;let acc=0;
+    const tip=`<b>End of ${r.y}</b><br>`+r.lv.map((k,j)=>k?`${LV(j+1)} ${p.levels[j]?esc(p.levels[j].name):''}: ${k}`:'').filter(Boolean).join('<br>')+`<br>average ${r.avg.toFixed(2)}`;
+    let g=`<g data-tip="${esc(tip)}">`;
+    r.lv.forEach((k,j)=>{if(!k)return;const y1=sy(acc+k),y2=sy(acc);g+=`<rect class="c-mat l${j+1}" x="${cx-bw2/2}" y="${y1}" width="${bw2}" height="${y2-y1-.5}"/>`+(y2-y1>13?`<text class="d-lv${j>=3?' inv':''}" x="${cx}" y="${(y1+y2)/2+3.5}" text-anchor="middle">${k}</text>`:'');acc+=k});
+    b2+=g+'</g>'});
+  const svg=(b,label)=>`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">${b}</svg>`;
+  const head=(t,h)=>`<div class="d-h"><span>${t}</span><span class="hint">${h}</span></div>`;
+  const lg=`<span class="d-key"><i class="d-en"></i>enablers live</span><span class="d-key"><i class="d-ms"></i>milestones achieved</span><span class="d-key"><i class="d-late"></i>of which late</span>`;
+  const lg2=[1,2,3,4,5].map(l=>`<span class="d-key"><i class="c-mat l${l}"></i>${LV(l)}${p.levels[l-1]?' '+esc(p.levels[l-1].name):''}</span>`).join('');
+  const th=`<tr><th>Year</th><th class="r">Enablers live</th><th class="r">Milestones achieved</th><th class="r">of which late</th>${[1,2,3,4,5].map(l=>`<th class="r">${LV(l)}</th>`).join('')}<th class="r">Average level</th></tr>`;
+  const tr=R.map(r=>`<tr class="${past(r.y)?'d-past':''}"><td>${r.y}</td><td class="r">${r.e.length||'–'}</td><td class="r">${r.m.length||'–'}</td><td class="r">${r.late||'–'}</td>${r.lv.map(k=>`<td class="r">${k||'–'}</td>`).join('')}<td class="r">${r.avg.toFixed(2)}</td></tr>`).join('');
+  const tot=`<tr class="d-tot"><td>Total</td><td class="r">${R.reduce((a,r)=>a+r.e.length,0)}</td><td class="r">${R.reduce((a,r)=>a+r.m.length,0)}</td><td class="r">${R.reduce((a,r)=>a+r.late,0)}</td><td colspan="6" class="r hint">processes at the end of the last year: ${D.n}</td></tr>`;
+  box.innerHTML=`<div class="dlv">`+
+    head('Enablers live and milestones achieved, per year','a maturing programme builds fewer enablers and achieves more milestones each year')+`<div class="d-keys">${lg}</div>`+svg(b1,'Enablers and milestones per year')+
+    head('Processes by maturity level, at the end of each year',`${D.n} process${D.n===1?'':'es'} in scope`)+`<div class="d-keys">${lg2}</div>`+svg(b2,'Processes by maturity level')+
+    head('By year','')+`<table class="tt d-tbl"><thead>${th}</thead><tbody>${tr}${tot}</tbody></table></div>`;
+  q('.rm-legend').innerHTML='<span>Enablers by scenario go-live year, milestones by the year they are ready (enablers needed by the milestones shown; follows the scope and search) · maturity from the start level through history and the scenario targets · greyed years are before today</span>'}
+
 function render(){
   if(!S.p||!root())return;const H=highlight();
   root().querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===S.view));
-  (S.view==='chrono'?renderChrono:renderChain)(H)}
+  ({chrono:renderChrono,chain:renderChain,delivery:renderDelivery}[S.view]||renderChrono)(H)}
 
 function setSel(sel){
   S.sel=sel;render();

@@ -215,6 +215,32 @@ process_path <- function(data, ready, targets) {
   }))
 }
 
+#' When each process reached each level of its history (start level to current)
+#'
+#' Same rule as process_path(): a level is reached when all the process's
+#' milestones above the start level and up to it are ready; a level with no
+#' milestone of its own is reached with the next one that has one.
+#' @return data frame process_id, level, t (NA = no milestone records it).
+history_path <- function(data, ready) {
+  p <- data$process
+  ms <- data$milestone
+  s0 <- if (is.null(p$start_level)) p$current_level else p$start_level
+  do.call(rbind, lapply(seq_len(nrow(p)), function(i) {
+    if (s0[i] >= p$current_level[i]) return(NULL)
+    lv <- (s0[i] + 1):p$current_level[i]
+    own <- vapply(lv, function(l) any(ms$process_id == p$id[i] & ms$level == l), TRUE)
+    raw <- vapply(lv, function(l) {
+      k <- ms$id[ms$process_id == p$id[i] & ms$level > s0[i] & ms$level <= l]
+      if (length(k)) max(ready[k]) else NA_real_
+    }, numeric(1))
+    t <- vapply(seq_along(lv), function(j) {
+      nxt <- which(own & seq_along(lv) >= j)
+      if (length(nxt)) raw[nxt[1]] else raw[j]
+    }, numeric(1))
+    data.frame(process_id = p$id[i], level = lv, t = t, stringsAsFactors = FALSE)
+  }))
+}
+
 #' Steps of each metric up its impact curve
 #'
 #' A metric climbs through the levels of the milestones linked to it (in

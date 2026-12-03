@@ -34,6 +34,12 @@ viz_payload <- function(data, model, query = "", ns_prefix = "") {
   now <- ifelse(mt$measured, fmt_num(signif(mt$baseline + (mt$target - mt$baseline) * model$impact[mt$id], 3), mt$unit), "")
   pval <- vapply(p$id, function(i) sum(model$run_rate[mt$id[mt$process_id == i]]), 0)
   path <- model$path
+  hist <- history_path(data, model$ready)
+  steps_of <- function(x, i) {
+    x <- if (is.null(x)) NULL else x[x$process_id == i, , drop = FALSE]
+    if (is.null(x) || !nrow(x)) return(list())
+    lapply(seq_len(nrow(x)), function(j) list(level = x$level[j], t = if (is.na(x$t[j])) NULL else x$t[j]))
+  }
   list(
     ns = ns_prefix,
     today = as.numeric(format(Sys.Date(), "%Y")) + (as.numeric(format(Sys.Date(), "%j")) - 1) / 365,
@@ -54,11 +60,9 @@ viz_payload <- function(data, model, query = "", ns_prefix = "") {
     processes = data.frame(
       id = p$id, name = p$name, owner = p$owner, cur = p$current_level,
       tgt = unname(model$targets[p$id]), base = p$target_level,
-      path = I(lapply(p$id, function(i) {
-        x <- path[path$process_id == i, , drop = FALSE]
-        if (is.null(x) || !nrow(x)) return(list())
-        lapply(seq_len(nrow(x)), function(j) list(level = x$level[j], t = if (is.na(x$t[j])) NULL else x$t[j]))
-      })),
+      start = if (is.null(p$start_level)) p$current_level else p$start_level,
+      path = I(lapply(p$id, function(i) steps_of(path, i))),
+      hist = I(lapply(p$id, function(i) steps_of(hist, i))),
       value = round(pval, 2),
       show = if (is.null(model$scope)) TRUE else p$id %in% model$scope, stringsAsFactors = FALSE),
     milestones = data.frame(
