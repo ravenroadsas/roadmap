@@ -218,6 +218,20 @@ frontier_add <- function(fr, targets) {
   fr
 }
 
+#' Reference portfolios: every process at M3, at M4 and at M5 (or its current
+#' level, if higher). Added to the evaluated points when missing.
+#' @return fr with refs = named row indices ("All M3", "All M4", "All M5").
+frontier_refs <- function(fr, process, levels = 3:5) {
+  refs <- integer(0)
+  for (l in levels) {
+    tg <- stats::setNames(pmax(as.integer(process$current_level), l), process$id)
+    fr <- frontier_add(fr, tg)
+    refs[[paste0("All M", l)]] <- match_targets(fr$targets, tg)
+  }
+  fr$refs <- refs[!duplicated(refs)]
+  fr
+}
+
 #' Rows on the efficient frontier
 #'
 #' * NPV: the highest NPV for the investment. A combination is kept when no
@@ -305,7 +319,11 @@ frontier_chart <- function(fr, scen_row = NA, pick = NA, y = c("npv", "roi"), W 
   }
   mark <- function(i, cls, label) if (!is.na(i) && !is.na(yv[i])) sprintf('<g class="%s" data-pick="%d" data-tip="%s"><path d="M%.1f,%.1fl7,7l-7,7l-7,-7z"/><text x="%.1f" y="%.1f">%s</text></g>',
     cls, i, tip(i, label), sx(pts$investment[i]), sy(yv[i]) - 7, sx(pts$investment[i]) + 10, sy(yv[i]) + 4, label) else ""
-  o <- c(o, mark(fr$base, "fr-mk base", "Base"), if (!identical(scen_row, fr$base)) mark(scen_row, "fr-mk scen", "Scenario"))
+  # references (all at M3 / M4 / M5): hollow squares, labelled on the left
+  ref <- function(i, label) if (!is.na(i) && !is.na(yv[i])) sprintf('<g class="fr-mk ref" data-pick="%d" data-tip="%s"><rect x="%.1f" y="%.1f" width="10" height="10"/><text x="%.1f" y="%.1f" text-anchor="end">%s</text></g>',
+    i, tip(i, label), sx(pts$investment[i]) - 5, sy(yv[i]) - 5, sx(pts$investment[i]) - 9, sy(yv[i]) + 4, label) else ""
+  o <- c(o, vapply(names(fr$refs), function(k) ref(fr$refs[[k]], k), ""),
+         mark(fr$base, "fr-mk base", "Base"), if (!identical(scen_row, fr$base)) mark(scen_row, "fr-mk scen", "Scenario"))
   htmltools::HTML(sprintf('<svg class="chart frontier" viewBox="0 0 %d %d" role="img" aria-label="Efficient frontier">%s</svg>',
                           W, H, paste(o, collapse = "")))
 }

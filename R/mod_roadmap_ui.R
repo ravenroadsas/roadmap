@@ -9,6 +9,8 @@ mod_roadmap_ui <- function(id, data) {
         tags$div(class = "pane-h", tags$span("Scope"),
                  shiny::actionLink(ns("all"), "all", class = "mini"), tags$span(class = "sep", "/"),
                  shiny::actionLink(ns("none"), "none", class = "mini")),
+        tags$div(class = "sc-owner", shiny::selectInput(ns("owner"), NULL, selectize = FALSE, width = "100%",
+          choices = c("All owners" = "", stats::setNames(sort(unique(p$owner)), sort(unique(p$owner)))))),
         shiny::checkboxGroupInput(ns("scope"), NULL, selected = p$id, choiceValues = p$id,
           choiceNames = lapply(seq_len(nrow(p)), function(i)
             tags$span(class = "sc", tags$span(class = "sc-n", p$name[i]), tags$span(class = "sc-o", p$owner[i])))),

@@ -77,3 +77,15 @@ test_that("frontier_add evaluates targets missing from a sample", {
   expect_equal(fr2$points$npv[i], p$npv)
   expect_identical(frontier_add(fr2, miss), fr2)
 })
+
+test_that("reference portfolios all at M3, M4 and M5 are always on the chart", {
+  d <- tiny_data(); g <- build_graph(d)
+  fr <- frontier_refs(frontier_enumerate(d, g, tiny_cfg(), max_combos = 5, n_sample = 2, max_rounds = 0), d$process)
+  expect_named(fr$refs, c("All M3", "All M4", "All M5"))
+  expect_equal(unname(fr$targets[fr$refs[["All M3"]], ]), c(3L, 3L))
+  expect_equal(unname(fr$targets[fr$refs[["All M5"]], ]), c(5L, 5L))
+  p <- portfolio(run_model(d, g, tiny_cfg(), targets = c(P1 = 4L, P2 = 4L)))
+  expect_equal(fr$points$npv[fr$refs[["All M4"]]], p$npv)
+  h <- as.character(frontier_chart(fr, fr$base))
+  for (k in names(fr$refs)) expect_match(h, k, fixed = TRUE)
+})

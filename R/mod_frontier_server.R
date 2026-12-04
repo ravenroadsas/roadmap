@@ -10,7 +10,8 @@ mod_frontier_server <- function(id, data, graph, scenario, apply, goto) {
       frontier_enumerate(data, graph, sc$cfg, sc$base)
     }) |> shiny::bindCache(scenario()$cfg)
     # a sample may not hold the scenario's targets: evaluate and add them
-    fr <- reactive(frontier_add(fr_all(), scenario()$targets))
+    # always shown for reference: every process at M3, M4, M5
+    fr <- reactive(frontier_refs(frontier_add(fr_all(), scenario()$targets), p))
     scen_row <- reactive(match_targets(fr()$targets, scenario()$targets))
     axis <- reactive(if (identical(input$axis, "roi")) "roi" else "npv")
     front <- reactive(if (axis() == "roi") fr()$frontier_roi else fr()$frontier)
@@ -44,7 +45,8 @@ mod_frontier_server <- function(id, data, graph, scenario, apply, goto) {
     output$pick_ui <- shiny::renderUI({
       f <- fr(); i <- pick(); pt <- f$points[i, ]
       tg <- f$targets[i, ]
-      title <- if (i == best()) (if (axis() == "roi") "Highest ROI" else "Highest NPV") else if (i == f$base) "Base case" else if (i %in% front())
+      title <- if (i == best()) (if (axis() == "roi") "Highest ROI" else "Highest NPV") else if (i == f$base) "Base case" else if (i %in% f$refs)
+        names(f$refs)[match(i, f$refs)] else if (i %in% front())
         sprintf("Frontier portfolio %d", match(i, front())) else "Selected combination"
       tagList(
         tags$div(class = "pane-h", tags$span(title)),
