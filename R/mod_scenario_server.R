@@ -5,11 +5,13 @@ mod_scenario_server <- function(id, data, graph, cfg_table, apply = NULL) {
   moduleServer(id, function(input, output, session) {
     base <- config_values(cfg_table)
     p <- data$process
-    set_targets <- function(v) for (i in seq_len(nrow(p))) shiny::updateRadioButtons(session, paste0("t_", i), selected = v[[i]])
+    # base / today / M5 apply to the processes shown (all, or the owner's)
+    shown <- function() { o <- input$owner %||% ""; if (nzchar(o)) which(p$owner == o) else seq_len(nrow(p)) }
+    set_targets <- function(v, rows = shown()) for (i in rows) shiny::updateRadioButtons(session, paste0("t_", i), selected = v[[i]])
     observeEvent(input$m_base, set_targets(p$target_level))
     observeEvent(input$m_cur, set_targets(p$current_level))
     observeEvent(input$m_max, set_targets(rep(5L, nrow(p))))
-    if (!is.null(apply)) observeEvent(apply(), set_targets(apply()$targets[p$id]), ignoreNULL = TRUE)
+    if (!is.null(apply)) observeEvent(apply(), set_targets(apply()$targets[p$id], seq_len(nrow(p))), ignoreNULL = TRUE)
     targets <- reactive({
       stats::setNames(vapply(seq_len(nrow(p)), function(i) as.integer(input[[paste0("t_", i)]] %||% p$target_level[i]), 0L), p$id)
     }) |> shiny::debounce(150)

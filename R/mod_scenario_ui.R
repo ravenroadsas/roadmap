@@ -7,7 +7,7 @@ maturity_input <- function(ns, i, pr) {
       filter(function(x, i) as.integer(x$attribs$value) < pr$current_level)$
       addAttrs(disabled = NA)$parent()$addClass("below")$allTags()
   }
-  tags$div(class = "mat",
+  tags$div(class = "mat", `data-owner` = pr$owner,
     tags$div(class = "mat-h", tags$span(class = "mat-n", pr$name), tags$span(class = "mat-c", paste("today", lvl(pr$current_level)))),
     tags$div(class = "seg", rb))
 }
@@ -35,6 +35,8 @@ mod_scenario_ui <- function(id, cfg_table, data) {
                shiny::actionLink(ns("m_base"), "base", class = "mini"), tags$span(class = "sep", "/"),
                shiny::actionLink(ns("m_cur"), "today", class = "mini"), tags$span(class = "sep", "/"),
                shiny::actionLink(ns("m_max"), "M5", class = "mini")),
+      tags$div(class = "sc-owner", shiny::selectInput(ns("owner"), NULL, selectize = FALSE, width = "100%",
+        choices = c("All owners" = "", stats::setNames(sort(unique(p$owner)), sort(unique(p$owner)))))),
       tags$div(class = "mats", lapply(seq_len(nrow(p)), function(i) maturity_input(ns, i, p[i, ]))),
       tags$div(class = "pane-h lev-h", tags$span("Levers"), shiny::actionLink(ns("reset"), "reset", class = "mini")),
       if (has_history) tags$div(class = "lever",

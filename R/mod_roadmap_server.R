@@ -5,11 +5,7 @@ mod_roadmap_server <- function(id, data, graph, scenario) {
     pids <- data$process$id
     observeEvent(input$all, shiny::updateCheckboxGroupInput(session, "scope", selected = pids))
     observeEvent(input$none, shiny::updateCheckboxGroupInput(session, "scope", selected = character(0)))
-    # owner filter: ticks only that owner's processes (all owners: every process)
-    observeEvent(input$owner, ignoreInit = TRUE, {
-      o <- input$owner %||% ""
-      shiny::updateCheckboxGroupInput(session, "scope", selected = if (nzchar(o)) pids[data$process$owner == o] else pids)
-    })
+
     scope <- reactive(input$scope %||% character(0)) |> shiny::debounce(250)
     query <- reactive(input$query %||% "") |> shiny::debounce(300)
 

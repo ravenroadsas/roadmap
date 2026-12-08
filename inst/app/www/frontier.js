@@ -5,3 +5,9 @@ document.addEventListener('click', function (ev) {
   var box = t.closest('[data-input]');
   Shiny.setInputValue(box.dataset.input, t.dataset.pick, { priority: 'event' });
 });
+
+/* Scenario view: show only the maturity targets of one process owner. */
+$(document).on('change', 'select[id$="-owner"]', function(){
+  const o=this.value, box=$(this).closest('.levers');
+  box.find('.mat').each(function(){ this.style.display = (!o || this.dataset.owner===o) ? '' : 'none' });
+});

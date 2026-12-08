@@ -59,7 +59,9 @@ frontier_evaluator <- function(data, graph, cfg, base = cfg) {
   mt <- data$metric
   procs <- lapply(mt$id, function(k) unique(ms$process_id[ms$id %in% graph$metric_ms[[k]]]))
   memo <- new.env(parent = emptyenv())
-  for (i in seq_len(nrow(mt))) assign(mt$id[i], list(key = character(0), tab = matrix(numeric(0), 0, 2)), envir = memo)
+  for (i in seq_len(nrow(mt))) assign(mt$id[i], list(
+    key = character(0), tab = matrix(numeric(0), 0, 2),
+    direct = if (length(procs[[i]]) <= 8) matrix(NA_real_, 5^length(procs[[i]]), 2)), envir = memo)
   metric_rows <- function(i, sub) t(apply(sub, 1, function(row) {
     tg <- stats::setNames(p$target_level, p$id)
     tg[procs[[i]]] <- row
@@ -75,7 +77,8 @@ frontier_evaluator <- function(data, graph, cfg, base = cfg) {
     for (j in seq_along(ids)) {
       served <- which(is.finite(minlev[j, ]))
       if (!length(served)) next
-      k <- rowSums(sweep(grid[, p$id[served], drop = FALSE], 2, minlev[j, served], ">=")) # processes needing it
+      k <- 0                                                    # processes needing it
+      for (s in served) k <- k + (grid[, p$id[s]] >= minlev[j, s])
       f <- if (en$cost_basis[j] == "per_process") ifelse(k > 0, (k / length(served))^sc[j], 0) else as.numeric(k > 0)
       cost <- cost + f * e_tot[[ids[j]]]
       cost_npv <- cost_npv + f * e_npv[j]
@@ -85,6 +88,19 @@ frontier_evaluator <- function(data, graph, cfg, base = cfg) {
       sub_all <- grid[, procs[[i]], drop = FALSE]
       key_all <- row_keys(sub_all)
       m <- get(mt$id[i], envir = memo)
+      if (!is.null(m$direct)) {
+        # few processes: the key indexes a table of every combination directly
+        k <- key_all + 1
+        miss <- is.na(m$direct[k, 1])
+        if (any(miss)) {
+          new <- which(miss)[!duplicated(k[miss])]
+          m$direct[k[new], ] <- metric_rows(i, sub_all[new, , drop = FALSE])
+          assign(mt$id[i], m, envir = memo)
+        }
+        value <- value + m$direct[k, 1]
+        value_npv <- value_npv + m$direct[k, 2]
+        next
+      }
       new <- !duplicated(key_all) & !(key_all %in% m$key)
       if (any(new)) {
         m$tab <- rbind(m$tab, metric_rows(i, sub_all[new, , drop = FALSE]))
@@ -100,9 +116,15 @@ frontier_evaluator <- function(data, graph, cfg, base = cfg) {
   }
 }
 
-#' One string per row of an integer matrix (a matrix with no columns gives "")
+#' One key per row of a matrix of levels (1..5)
+#'
+#' A number (the levels as base-5 digits) when it is exact, i.e. up to 22
+#' columns: fast to compute, compare and match. Otherwise a string. A matrix
+#' with no columns gives one key for every row.
 row_keys <- function(m) {
-  if (!ncol(m)) return(rep("", nrow(m)))
+  k <- ncol(m)
+  if (!k) return(rep(0, nrow(m)))
+  if (k <= 22) return(as.vector((m - 1) %*% 5^(seq_len(k) - 1)))
   do.call(paste, c(as.data.frame(m), sep = "|"))
 }
 
@@ -180,37 +202,54 @@ frontier_enumerate <- function(data, graph, cfg, base = cfg, max_combos = 5e5, n
     grid <- grid[keep, , drop = FALSE]; src <- src[keep]
   }
   pts <- ev(grid)
+  keys <- row_keys(grid)
 
   if (sampled) {
-    keys <- row_keys(grid)
-    done <- integer(0)
+    # columns kept as plain vectors while searching: appending data frames is slow
+    chunks <- list(pts)
+    cur <- list(investment = pts$investment, npv = pts$npv, roi = pts$roi)
+    done <- logical(nrow(grid))
+    # adding points can only push others off the frontier, so each round looks
+    # at the current frontier plus the new points, not at every point again
+    sub_rows <- function(rows, y) rows[frontier_rows(lapply(cur, `[`, rows), y)]
+    f_npv <- frontier_rows(cur); f_roi <- frontier_rows(cur, "roi")
     for (r in seq_len(max_rounds)) {
-      seeds <- setdiff(union(frontier_rows(pts), frontier_rows(pts, "roi")), done)
+      seeds <- union(f_npv, f_roi)
+      seeds <- seeds[!done[seeds]]
       if (!length(seeds)) break
-      done <- c(done, seeds)
+      done[seeds] <- TRUE
       nb <- frontier_neighbours(grid[seeds, , drop = FALSE], opts)
       nk <- row_keys(nb)
       new <- !duplicated(nk) & !(nk %in% keys)
       if (!any(new)) next
-      grid <- rbind(grid, nb[new, , drop = FALSE]); keys <- c(keys, nk[new])
-      src <- c(src, rep("search", sum(new)))
-      pts <- rbind(pts, ev(nb[new, , drop = FALSE]))
+      nb <- nb[new, , drop = FALSE]
+      grid <- rbind(grid, nb); keys <- c(keys, nk[new])
+      src <- c(src, rep("search", nrow(nb)))
+      e <- ev(nb)
+      chunks[[length(chunks) + 1]] <- e
+      added <- length(cur$npv) + seq_len(nrow(nb))
+      for (k in names(cur)) cur[[k]] <- c(cur[[k]], e[[k]])
+      done <- c(done, logical(nrow(nb)))
+      f_npv <- sub_rows(c(f_npv, added), "npv"); f_roi <- sub_rows(c(f_roi, added), "roi")
     }
+    pts <- do.call(rbind, chunks)
   }
 
   pts <- cbind(idx = seq_len(nrow(grid)), pts, cloud = src %in% c("all", "sample"), src = src)
-  rownames(grid) <- NULL
-  list(points = pts, targets = grid, frontier = frontier_rows(pts), frontier_roi = frontier_rows(pts, "roi"),
+  rownames(pts) <- NULL; rownames(grid) <- NULL
+  list(points = pts, targets = grid, keys = keys, frontier = frontier_rows(pts), frontier_roi = frontier_rows(pts, "roi"),
        n = nrow(grid), n_total = n_total, sampled = sampled, eval = ev, opts = opts,
-       base = match_targets(grid, stats::setNames(p$target_level, p$id)))
+       base = match_targets(grid, stats::setNames(p$target_level, p$id), keys))
 }
 
 #' Make sure a set of targets is among the evaluated points (the scenario may
 #' not be in a sample); the frontier is updated in case it belongs there.
 frontier_add <- function(fr, targets) {
-  if (is.null(targets) || !is.na(match_targets(fr$targets, targets))) return(fr)
+  if (is.null(fr$keys)) fr$keys <- row_keys(fr$targets)
+  if (is.null(targets) || !is.na(match_targets(fr$targets, targets, fr$keys))) return(fr)
   row <- matrix(as.integer(targets[colnames(fr$targets)]), 1, dimnames = list(NULL, colnames(fr$targets)))
   fr$targets <- rbind(fr$targets, row)
+  fr$keys <- c(fr$keys, row_keys(row))
   fr$n <- fr$n + 1L
   fr$points <- rbind(fr$points, cbind(idx = fr$n, fr$eval(row), cloud = FALSE, src = "scenario"))
   fr$frontier <- frontier_rows(fr$points)
@@ -226,7 +265,7 @@ frontier_refs <- function(fr, process, levels = 3:5) {
   for (l in levels) {
     tg <- stats::setNames(pmax(as.integer(process$current_level), l), process$id)
     fr <- frontier_add(fr, tg)
-    refs[[paste0("All M", l)]] <- match_targets(fr$targets, tg)
+    refs[[paste0("All M", l)]] <- match_targets(fr$targets, tg, fr$keys)
   }
   fr$refs <- refs[!duplicated(refs)]
   fr
@@ -247,16 +286,16 @@ frontier_rows <- function(pts, y = "npv") {
   up <- y == "npv"
   o <- if (up) order(pts$investment, -v) else order(-pts$investment, -v)
   o <- o[!is.na(v[o])]
-  best <- -Inf
-  keep <- integer(0)
-  for (i in o) if (v[i] > best + 1e-9) { keep <- c(keep, i); best <- v[i] }
+  vo <- v[o]
+  prev <- c(-Inf, utils::head(cummax(vo), -1))       # best y among the cheaper (or larger) ones
+  keep <- o[vo > prev + 1e-9]
   if (up) keep else rev(keep)
 }
 
 #' Row of the grid holding a set of targets
-match_targets <- function(grid, targets) {
-  key <- do.call(paste, c(as.data.frame(grid), sep = "|"))
-  match(paste(targets[colnames(grid)], collapse = "|"), key)
+#' @param keys row_keys(grid), when already known.
+match_targets <- function(grid, targets, keys = row_keys(grid)) {
+  match(row_keys(matrix(as.integer(targets[colnames(grid)]), 1)), keys)
 }
 
 #' Investment vs NPV (or ROI): every combination or the sample (as density), the frontier, base and scenario

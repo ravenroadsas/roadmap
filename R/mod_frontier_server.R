@@ -5,14 +5,14 @@
 mod_frontier_server <- function(id, data, graph, scenario, apply, goto) {
   moduleServer(id, function(input, output, session) {
     p <- data$process
+    # computed once per set of levers, with the references (every process at
+    # M3, M4, M5); a change of targets only adds the scenario's row
     fr_all <- reactive({
       sc <- scenario()
-      frontier_enumerate(data, graph, sc$cfg, sc$base)
+      frontier_refs(frontier_enumerate(data, graph, sc$cfg, sc$base), p)
     }) |> shiny::bindCache(scenario()$cfg)
-    # a sample may not hold the scenario's targets: evaluate and add them
-    # always shown for reference: every process at M3, M4, M5
-    fr <- reactive(frontier_refs(frontier_add(fr_all(), scenario()$targets), p))
-    scen_row <- reactive(match_targets(fr()$targets, scenario()$targets))
+    fr <- reactive(frontier_add(fr_all(), scenario()$targets))
+    scen_row <- reactive(match_targets(fr()$targets, scenario()$targets, fr()$keys))
     axis <- reactive(if (identical(input$axis, "roi")) "roi" else "npv")
     front <- reactive(if (axis() == "roi") fr()$frontier_roi else fr()$frontier)
     best <- reactive({ f <- front(); f[which.max(fr()$points[[axis()]][f])] })
