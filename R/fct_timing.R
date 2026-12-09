@@ -8,7 +8,7 @@ scenario_summary <- function(data, model, base_model) {
   b <- portfolio(base_model)
   sch <- model$schedule
   extra <- rowSums(model$cost) - rowSums(base_model$cost)
-  acc <- sch[sch$resources > 1 + 1e-9, ]
+  acc <- sch[sch$resources > 1 + 1e-9 | sch$shift > 1e-6, ]
   list(
     p = p, b = b,
     late = nrow(model$late), late_base = nrow(base_model$late),
@@ -16,6 +16,7 @@ scenario_summary <- function(data, model, base_model) {
     accelerated = data.frame(
       id = acc$id, name = data$enabler$name[match(acc$id, data$enabler$id)],
       scalability = acc$scalability, resources = acc$resources,
+      start_plan = acc$start_plan, start = acc$start,
       end_plan = acc$end_plan, end = acc$end, extra_cost = unname(extra[acc$id]),
       stringsAsFactors = FALSE)
   )

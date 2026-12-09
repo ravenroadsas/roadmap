@@ -45,3 +45,76 @@ test_that("scenario summary prices the acceleration; maturity summary compares b
   expect_equal(ms$dropped, "E4")
   expect_length(ms$added, 0)
 })
+
+test_that("accelerating a prerequisite brings its dependents and their milestones forward", {
+  t <- tiny_tables(); t$enabler$scalability[t$enabler$id == "E1"] <- 1
+  d <- prepare_data(t); g <- build_graph(d)
+  plan <- run_model(d, g, tiny_cfg())
+  m <- run_model(d, g, tiny_cfg(), resources = c(E1 = 2))     # E1: 2026.0 -> 2026.5 instead of 2027.0
+  s <- m$schedule
+  expect_equal(s$end[s$id == "E1"], 2026.5)
+  expect_equal(s$shift[s$id == "E2"], 0.5)                     # E2 (needs E1) starts half a year earlier
+  expect_equal(s$start[s$id == "E2"], 2026.0)
+  expect_equal(unname(m$ready["S3"]), unname(plan$ready["S3"]) - 0.5)
+  expect_equal(s$shift[s$id == "E3"], 0)                       # unrelated enablers keep their dates
+  expect_equal(nrow(m$issues[m$issues$type == "prereq_ends_later", ]), 0)
+})
+
+test_that("nothing starts before the valuation date, and starts never move later", {
+  t <- tiny_tables(); t$enabler$scalability[t$enabler$id == "E1"] <- 1
+  d <- prepare_data(t); g <- build_graph(d)
+  s <- schedule(d$enabler, tiny_cfg(valuation_year = 2026.25), c(E1 = 4), d$enabler_dependency)
+  expect_true(all(s$start >= pmin(s$start_plan, 2026.25) - 1e-9))
+  expect_true(all(s$shift >= -1e-9))
+})
+
+test_that("target date: an enabler that has not started yet is started earlier before adding resources", {
+  d <- tiny_data(); g <- build_graph(d)
+  sol <- solve_target(d, g, tiny_cfg(), target = 2027.75, scope = "date")   # S4 needs E4 (2027Q1-Q4)
+  expect_true(sol$feasible)
+  expect_true("E4" %in% attr(sol$resources, "asap"))
+  expect_equal(sol$resources[["E4"]], 1)                      # moving it is enough: no extra resources
+  m <- run_model(d, g, tiny_cfg(), resources = sol$resources)
+  expect_true(all(m$ready[names(m$in_scope)[m$in_scope]] <= 2027.75 + 1e-9))
+  expect_equal(portfolio(m)$total_cost, portfolio(run_model(d, g, tiny_cfg()))$total_cost)
+})
+
+test_that("target date out of reach: the missed milestones and their critical path", {
+  d <- tiny_data(); g <- build_graph(d)
+  sol <- solve_target(d, g, tiny_cfg(), target = 2026.75, scope = "date")
+  expect_false(sol$feasible)
+  expect_true(all(c("S3", "T3") %in% sol$missed$milestone_id))
+  p <- sol$blockers[sol$blockers$milestone_id == "S3", ]
+  expect_equal(p$enabler_id[1], "E1")                          # E1 is rigid and sets the date
+  expect_match(p$reason[1], "rigid")
+  m <- run_model(d, g, tiny_cfg(), resources = sol$resources)
+  expect_equal(unname(m$ready[sol$missed$milestone_id]), sol$missed$ready, tolerance = 1e-6)
+  s <- m$schedule
+  e1 <- s$end[s$id == "E1"]; e2 <- s$end[s$id == "E2"]
+  expect_lt(abs(e2 - e1), 0.01)                                # E2 is shortened only to go live with E1, not before
+  expect_equal(nrow(m$issues[m$issues$type == "prereq_ends_later", ]), 0)
+})
+
+test_that("under way at the valuation date: only the remaining work is shortened, and paid for at the new rate", {
+  d <- tiny_data()                                             # E2: 2026Q3-2027Q2, scalability 1, capex 2
+  cfg <- tiny_cfg(valuation_year = 2027)
+  s <- schedule(d$enabler, cfg, c(E2 = 2), d$enabler_dependency)
+  e2 <- s[s$id == "E2", ]
+  expect_equal(e2$start, 2026.5)                               # the half already done keeps the plan
+  expect_equal(e2$end, 2027.25)                                # the other half: 0.5 / 2
+  expect_equal(e2$cost_factor, 1)                              # scalability 1: same effort, faster
+  cp <- cost_parts(d$enabler, cfg, 2026:2027, s)
+  expect_equal(unname(cp$capex["E2", ]), c(1, 1))              # 2026 spend unchanged
+})
+
+test_that("an enabler that ends before its prerequisites does not let its dependents start", {
+  t <- tiny_tables()
+  t$enabler <- rbind(t$enabler, transform(t$enabler[t$enabler$id == "E2", ], id = "E5", name = "e5",
+                                          start_q = "2027Q3", end_q = "2027Q4"))
+  t$enabler_dependency <- rbind(t$enabler_dependency, data.frame(enabler_id = "E5", requires_id = "E2"))
+  d <- prepare_data(t)
+  r <- c(E2 = 4); attr(r, "asap") <- "E5"
+  s <- schedule(d$enabler, tiny_cfg(), r, d$enabler_dependency)
+  expect_equal(s$end[s$id == "E2"], 2026.75)                   # E2 is done, but E1 only goes live in 2027.0
+  expect_equal(s$start[s$id == "E5"], 2027)
+})

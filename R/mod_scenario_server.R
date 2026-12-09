@@ -99,12 +99,20 @@ timing_ui <- function(data, model, base_model, solved = NULL) {
   ename <- function(id) data$enabler$name[match(id, data$enabler$id)]
   goal <- if (is.null(solved)) NULL else if (solved$scope == "due") "Every milestone by its due date" else
     sprintf("Every milestone by %s", q_of(solved$target))
+  mname <- function(id) data$milestone$name[match(id, data$milestone$id)]
   head <- if (is.null(solved)) NULL else if (solved$feasible) {
-    tags$p(class = "t-ok", tags$b(goal), " is reachable.")
+    tags$p(class = "t-ok", tags$b(goal), sprintf(" is reachable: all %d milestones in scope.", solved$n_milestones))
   } else {
-    tags$div(class = "t-bad", tags$p(tags$b(goal), " can't be fully met. Limited by:"),
-      tags$ul(lapply(seq_len(nrow(solved$blockers)), function(i)
-        tags$li(ename(solved$blockers$enabler_id[i]), tags$span(class = "hint", paste0(" \u2014 ", solved$blockers$reason[i]))))))
+    mi <- solved$missed
+    tags$div(class = "t-bad",
+      tags$p(tags$b(goal), sprintf(": %d of %d milestones make it. These can't be brought forward enough:",
+                                   solved$n_milestones - nrow(mi), solved$n_milestones)),
+      tags$ul(lapply(seq_len(nrow(mi)), function(i) {
+        b <- solved$blockers[solved$blockers$milestone_id == mi$milestone_id[i], ]
+        tags$li(tags$b(mname(mi$milestone_id[i])), sprintf(" \u2014 ready %s at best (target %s). ", q_of(mi$ready[i]), q_of(mi$deadline[i])),
+          tags$span(class = "hint", if (nrow(b) > 1) "Critical path: " else "Limited by: ",
+            paste(sprintf("%s (%s)", ename(b$enabler_id), b$reason), collapse = " \u2192 ")))
+      })))
   }
   a <- s$accelerated[order(-s$accelerated$extra_cost), ]
   tags$div(class = "timing",
@@ -113,10 +121,11 @@ timing_ui <- function(data, model, base_model, solved = NULL) {
            if (s$late != s$late_base) sprintf(" (base %d)", s$late_base),
            if (s$late_dep) tags$span(class = "neg", sprintf(" \u00b7 %d late dependenc%s", s$late_dep, if (s$late_dep > 1) "ies" else "y"))),
     if (nrow(a)) tags$table(class = "tt",
-      tags$thead(tags$tr(tags$th("Accelerated enabler"), tags$th(class = "r", "Resources"),
+      tags$thead(tags$tr(tags$th("Enabler brought forward"), tags$th(class = "r", "Resources"), tags$th(class = "r", "Start"),
                          tags$th(class = "r", "Go-live"), tags$th(class = "r", "Extra cost"))),
       tags$tbody(lapply(seq_len(nrow(a)), function(i) tags$tr(
-        tags$td(a$name[i]), tags$td(class = "r", sprintf("\u00d7%.2f", a$resources[i])),
+        tags$td(a$name[i]), tags$td(class = "r", if (a$resources[i] > 1 + 1e-9) sprintf("\u00d7%.2f", a$resources[i]) else "plan"),
+        tags$td(class = "r", if (a$start_plan[i] - a$start[i] > 1e-6) paste(q_start(a$start_plan[i]), "\u2192", q_start(a$start[i])) else q_start(a$start[i])),
         tags$td(class = "r", q_of(a$end_plan[i]), " \u2192 ", q_of(a$end[i])),
         tags$td(class = "r", fmt_musd(a$extra_cost[i])))))))
 }

@@ -32,6 +32,8 @@ GROUPS <- data.frame(
 
 #' Quarter label of the quarter containing time t ("2028Q3")
 q_of <- function(t) ifelse(is.na(t), "\u2013", time_to_q(ceiling(t * 4 - 1e-9) / 4 - 0.25))
+#' Quarter a start time falls in (q_of() labels end times: 2027.0 is the end of 2026Q4)
+q_start <- function(t) ifelse(is.na(t), "\u2013", time_to_q(floor(t * 4 + 1e-9) / 4))
 
 # Digital maturity levels (framework: BPMM / OMG, acatech Industrie 4.0
 # Maturity Index, CMMI, Deloitte Digital and AI Maturity)

@@ -48,7 +48,8 @@ viz_payload <- function(data, model, query = "", ns_prefix = "") {
     enablers = data.frame(
       id = e$id, grp = e$enabler_group, sub = e$subgroup, concept = e$concept, name = e$name, level = e$level,
       start = e$start_q, end = e$end_q,
-      t0 = q_to_time(e$start_q), t1 = model$schedule$end, t1_plan = q_to_time(e$end_q, TRUE),
+      t0 = model$schedule$start, t1 = model$schedule$end,
+      t0_plan = q_to_time(e$start_q), t1_plan = q_to_time(e$end_q, TRUE),
       compression = round(model$schedule$compression, 3),
       cost = round(rowSums(model$cost)[e$id], 2), basis = e$cost_basis,
       n = unname(model$scope_n[e$id]), N = unname(model$scope_N[e$id]),

@@ -72,12 +72,18 @@ prepare_data <- function(tables) {
 #' = r^(1 - s). The same spend is squeezed into fewer quarters, so yearly
 #' expenditure rises (see cost_profile()). Durations never go below one
 #' quarter, and an enabler that ends before it starts counts as one quarter long.
+#'
+#' Start dates follow the prerequisites (schedule_starts()): when one goes
+#' live earlier, the enablers that need it start earlier too, so the
+#' milestones they serve move with them. Enablers that go live before the
+#' valuation date are history and never change.
+#' @param dep enabler_dependency table (NULL: starts as planned).
 #' @param resources optional named vector of per-enabler resource
 #'   multipliers (from solve_target()); overrides `resource_multiplier`.
-schedule <- function(enabler, cfg, resources = NULL) {
-  s <- q_to_time(enabler$start_q)
+schedule <- function(enabler, cfg, resources = NULL, dep = NULL) {
+  s_plan <- q_to_time(enabler$start_q)
   f_plan <- q_to_time(enabler$end_q, end = TRUE)
-  d_plan <- pmax(f_plan - s, 0.25)
+  d_plan <- pmax(f_plan - s_plan, 0.25)
   sc <- enabler$scalability
   if (is.null(sc)) sc <- rep(0, nrow(enabler))
   sc <- pmin(pmax(ifelse(is.na(sc), 0, sc), 0), 2)
@@ -88,13 +94,71 @@ schedule <- function(enabler, cfg, resources = NULL) {
   }
   r_e <- ifelse(sc > 0, r, 1)                         # no resources wasted on rigid enablers
   vy <- cfg$valuation_year
-  if (!is.null(vy) && !is.na(vy)) r_e[f_plan <= vy + 1e-9] <- 1  # finished before the valuation date: history
-  d <- pmax(d_plan * r_e^(-sc), pmin(d_plan, 0.25))
-  data.frame(id = enabler$id, start = s, end_plan = f_plan, end = s + d,
+  has_vy <- !is.null(vy) && !is.na(vy)
+  frozen <- if (has_vy) f_plan <= vy + 1e-9 else rep(FALSE, nrow(enabler))  # history: never changes
+  r_e[frozen] <- 1
+  now <- if (has_vy) vy else min(s_plan)
+  # under way at the valuation date: the part already done keeps the plan;
+  # resources only shorten what is left
+  done <- ifelse(!frozen & s_plan < now & f_plan > now, now - s_plan, 0)
+  rest <- d_plan - done
+  d2 <- pmax(rest * r_e^(-sc), pmin(rest, 0.25))
+  d <- done + d2
+  s <- schedule_starts(enabler$id, s_plan, f_plan, d, dep, attr(resources, "asap"),
+                       now = now, frozen = frozen)
+  data.frame(id = enabler$id, start = s, start_plan = s_plan, shift = s_plan - s,
+             split = s + done,                      # plan intensity before, x resources after
+             end_plan = f_plan, end = s + d,
              duration_plan = d_plan, duration = d, scalability = sc,
              resources = r_e, compression = 1 - d / d_plan,
-             people_factor = r_e, cost_factor = r_e * d / d_plan,
+             people_factor = r_e, cost_factor = (done + r_e * d2) / d_plan,
              stringsAsFactors = FALSE)
+}
+
+#' Start dates once prerequisites move
+#'
+#' An enabler that has not started yet (plan start at or after `now`) starts
+#' earlier when its prerequisites go live earlier, by the same amount: the
+#' gap (or overlap) of the plan is kept. Enablers listed in `asap` start as
+#' soon as their prerequisites are live (or at `now` if they have none). No
+#' enabler starts later than planned, or before `now`.
+schedule_starts <- function(ids, s_plan, f_plan, d, dep, asap = NULL, now, frozen) {
+  s <- s_plan
+  asap <- ids %in% asap
+  dep <- if (is.null(dep)) NULL else dep[dep$enabler_id %in% ids & dep$requires_id %in% ids, ]
+  if ((is.null(dep) || !nrow(dep)) && !any(asap)) return(s)
+  pre <- if (is.null(dep)) rep(list(integer(0)), length(ids)) else
+    lapply(ids, function(i) match(dep$requires_id[dep$enabler_id == i], ids))
+  # live: when an enabler and everything it needs are done (an enabler that
+  # finishes before its prerequisites does not let its dependents start)
+  live_of <- function(f) {
+    for (pass in seq_along(ids)) {
+      l <- vapply(seq_along(ids), function(i) max(f[i], f[pre[[i]]]), 0)
+      if (all(abs(l - f) < 1e-12)) break
+      f <- l
+    }
+    f
+  }
+  f_plan <- live_of(f_plan)
+  pe_plan <- vapply(pre, function(p) if (length(p)) max(f_plan[p]) else NA_real_, 0)
+  movable <- which(!frozen & s_plan >= now - 1e-9)
+  for (pass in seq_len(length(ids) + 1)) {
+    f <- live_of(s + d)
+    changed <- FALSE
+    for (i in movable) {
+      p <- pre[[i]]
+      cand <- s_plan[i]
+      if (length(p)) {
+        pe <- max(f[p])
+        cand <- s_plan[i] - max(0, pe_plan[i] - pe)
+      }
+      if (asap[i]) cand <- min(cand, if (length(p)) pe else now)
+      cand <- max(cand, now)
+      if (abs(cand - s[i]) > 1e-9) { s[i] <- cand; changed <- TRUE }
+    }
+    if (!changed) break
+  }
+  s
 }
 
 #' Yearly cost of each enabler, split by type (before scope)
@@ -114,21 +178,24 @@ cost_parts <- function(enabler, cfg, years, sched = schedule(enabler, cfg)) {
   f <- sched$end
   m <- cfg$cost_multiplier %||% 1
   horizon <- max(years) + 1
-  rate <- function(fte, k) fte * cfg$fte_cost * k / 1000 * sched$people_factor * m
+  rate <- function(fte, k) fte * cfg$fte_cost * k / 1000 * m
   sme <- if (is.null(enabler$fte_sme)) rep(0, nrow(enabler)) else enabler$fte_sme
   p_int <- rate(enabler$fte_internal, 1)
   p_sme <- rate(sme, cfg$sme_cost_factor %||% 1)
   p_par <- rate(enabler$fte_partner, 1 + cfg$partner_premium)
-  capex <- enabler$capex_musd * m * sched$cost_factor / sched$duration
+  capex <- enabler$capex_musd * m / sched$duration_plan      # per year at plan intensity
+  a <- if (is.null(sched$split)) s else sched$split
+  r <- sched$people_factor
+  build <- function(y) overlap(s, a, y) + r * overlap(a, f, y)  # plan intensity, then x resources
   mk <- function(f_year) {
     matrix(vapply(years, f_year, numeric(nrow(enabler))), nrow = nrow(enabler),
            dimnames = list(enabler$id, years))
   }
   out <- list(
-    capex = mk(function(y) capex * overlap(s, f, y)),
-    people_internal = mk(function(y) p_int * overlap(s, f, y)),
-    people_sme = mk(function(y) p_sme * overlap(s, f, y)),
-    people_partner = mk(function(y) p_par * overlap(s, f, y)),
+    capex = mk(function(y) capex * build(y)),
+    people_internal = mk(function(y) p_int * build(y)),
+    people_sme = mk(function(y) p_sme * build(y)),
+    people_partner = mk(function(y) p_par * build(y)),
     opex = mk(function(y) enabler$opex_musd_yr * m * overlap(f, horizon, y))
   )
   out$people <- out$people_internal + out$people_sme + out$people_partner
@@ -141,9 +208,10 @@ cost_parts <- function(enabler, cfg, years, sched = schedule(enabler, cfg)) {
 #' scenario resource multiplier, during the scenario build.
 #' @param factor optional per-enabler scope factor (0 = not needed).
 fte_parts <- function(enabler, years, sched, factor = NULL) {
-  b <- matrix(vapply(years, function(y) overlap(sched$start, sched$end, y), numeric(nrow(enabler))),
-              nrow = nrow(enabler), dimnames = list(enabler$id, years))
-  f <- sched$people_factor * (if (is.null(factor)) 1 else factor[enabler$id])
+  a <- if (is.null(sched$split)) sched$start else sched$split
+  b <- matrix(vapply(years, function(y) overlap(sched$start, a, y) + sched$people_factor * overlap(a, sched$end, y),
+                     numeric(nrow(enabler))), nrow = nrow(enabler), dimnames = list(enabler$id, years))
+  f <- if (is.null(factor)) 1 else factor[enabler$id]
   sme <- if (is.null(enabler$fte_sme)) rep(0, nrow(enabler)) else enabler$fte_sme
   list(internal = b * enabler$fte_internal * f, sme = b * sme * f, partner = b * enabler$fte_partner * f)
 }
@@ -383,7 +451,7 @@ run_model <- function(data, graph, cfg, base = cfg, resources = NULL, targets = 
   start <- my$start
   years <- my$years
   tg <- effective_targets(data, targets, scope)
-  sched <- schedule(data$enabler, cfg, resources)
+  sched <- schedule(data$enabler, cfg, resources, data$enabler_dependency)
   ready <- milestone_ready(graph, sched)
   ins <- milestones_in_scope(data, tg)
   parts <- cost_parts(data$enabler, cfg, years, sched)
@@ -464,85 +532,120 @@ process_figures <- function(data, model, pid) {
        npv = sum((v - a$yearly) * model$discount))
 }
 
-#' Back-calculate the resources needed to meet dates
-#'
-#' Start dates are fixed and an enabler's duration depends only on its own
-#' resources (duration = plan x r^-s), so the multiplier each enabler needs
-#' has a closed form: r = k^(-1/s), where k is the share of the plan
-#' duration it may take.
+#' Bring milestones forward to meet dates
 #'
 #' Deadlines per scope:
 #' * "due": every milestone in scope by its own due date (end of its due month).
 #' * "date": every milestone in scope by a common `target` date.
-#' For a milestone, the deadline applies to its required enablers and all
-#' their prerequisites (the milestone is ready only when all are live).
 #' Milestones in scope follow the maturity `targets` (base targets when NULL).
-#' pull_prereqs: an accelerated enabler's prerequisites are accelerated
-#' too, so none goes live after it (no new late dependencies).
 #'
-#' Enablers that cannot make it (rigid, starting after the deadline, below
-#' one quarter, or needing more than `r_max`) are listed as blockers; they
-#' get the most they can usefully take.
-#' @return list(resources, blockers, feasible, target, scope).
+#' For each milestone that would be late, earliest deadline first:
+#' 1. its enablers that have not started yet start as soon as their
+#'    prerequisites are live (not before the valuation date): this costs
+#'    nothing extra;
+#' 2. if that is not enough, its enablers are shortened with more resources,
+#'    all by the same share of their plan duration (duration = plan x r^-s),
+#'    the least that meets the deadline. Each enabler can be shortened down
+#'    to r_max resources or one quarter; rigid ones (scalability 0) not at all.
+#' Dependents follow their prerequisites (schedule_starts()), so shortening
+#' or moving an enabler moves everything after it. Choices only ever bring
+#' dates forward, so a later milestone never undoes an earlier one.
+#'
+#' Milestones that still miss the date are listed with their critical path:
+#' the chain of enablers that sets the date, each with why it cannot go faster.
+#' @return list(resources (with attribute "asap": enablers started as soon as
+#'   possible), blockers (milestone_id, enabler_id, reason), missed
+#'   (milestone_id, ready, deadline), feasible, target, scope).
 solve_target <- function(data, graph, cfg, target = NA_real_,
-                         scope = c("due", "date"),
-                         pull_prereqs = TRUE, r_max = 5, targets = NULL) {
+                         scope = c("due", "date"), r_max = 5, targets = NULL) {
   scope <- match.arg(scope)
   e <- data$enabler
-  plan <- schedule(e, utils::modifyList(cfg, list(resource_multiplier = 1)))
-  ids <- e$id
-  k_req <- stats::setNames(rep(1, length(ids)), ids)
-  need <- function(i, deadline) {
-    k <- (deadline - plan$start[i]) / plan$duration_plan[i]
-    k_req[[ids[i]]] <<- min(k_req[[ids[i]]], k)
-  }
-  {
-    ins <- milestones_in_scope(data, effective_targets(data, targets))
-    r <- data$milestone[ins[data$milestone$id], ]
-    deadline <- if (scope == "due") due_to_time(r$due) else rep(target, nrow(r))
-    for (j in seq_len(nrow(r))) {
-      ch <- graph$chains[[r$id[j]]]
-      for (en in c(ch$direct, ch$foundation)) {
-        i <- match(en, ids)
-        if (plan$end[i] > deadline[j] + 1e-9) need(i, deadline[j])
-      }
-    }
-  }
-  r_for <- function(i) {
-    k <- k_req[[ids[i]]]
-    sc <- plan$scalability[i]
-    floor_k <- min(plan$duration_plan[i], 0.25) / plan$duration_plan[i]
-    if (k >= 1 - 1e-9) return(list(r = 1, why = NA_character_))
-    if (k <= 0) return(list(r = 1, why = "starts after the deadline"))
-    if (sc == 0) return(list(r = 1, why = "rigid (scalability 0)"))
-    if (k < floor_k - 1e-9) return(list(r = min(r_max, floor_k^(-1 / sc)), why = "would need less than one quarter"))
-    rr <- k^(-1 / sc)
-    if (rr > r_max + 1e-9) return(list(r = r_max, why = sprintf("needs x%.1f resources (limit x%.0f)", rr, r_max)))
-    list(r = rr, why = NA_character_)
-  }
   dep <- data$enabler_dependency
-  for (iter in seq_len(length(ids) + 1)) {
-    sol <- lapply(seq_along(ids), r_for)
-    res <- stats::setNames(vapply(sol, `[[`, 1, "r"), ids)
-    if (!pull_prereqs) break
-    sch <- schedule(e, cfg, res)
-    end <- stats::setNames(sch$end, ids)
-    changed <- FALSE
-    for (d in seq_len(nrow(dep))) {
-      a <- dep$enabler_id[d]
-      p <- dep$requires_id[d]
-      ip <- match(p, ids)
-      if (res[[a]] > 1 + 1e-9 && end[[p]] > end[[a]] + 1e-6) {
-        k <- (end[[a]] - plan$start[ip]) / plan$duration_plan[ip]
-        if (k < k_req[[p]] - 1e-9) {
-          k_req[[p]] <- k
-          changed <- TRUE
-        }
-      }
-    }
-    if (!changed) break
+  ids <- e$id
+  n <- length(ids)
+  cfg1 <- utils::modifyList(cfg, list(resource_multiplier = 1))
+  plan <- schedule(e, cfg1, NULL, dep)
+  sc <- plan$scalability
+  vy <- cfg$valuation_year
+  now <- if (!is.null(vy) && !is.na(vy)) vy else min(plan$start_plan)
+  frozen <- plan$end_plan <= now + 1e-9 & !is.null(vy)
+  movable <- !frozen & plan$start_plan >= now - 1e-9
+  rest <- plan$end_plan - plan$split                                  # what is left to build
+  floor_k <- ifelse(rest > 0, pmin(rest, 0.25) / pmax(rest, 1e-9), 1)
+  k_min <- ifelse(sc > 0 & !frozen, pmax(r_max^(-sc), floor_k), 1)   # the shortest each can be
+  k_req <- rep(1, n); asap <- rep(FALSE, n)
+  res_of <- function(k) {
+    r <- stats::setNames(ifelse(k < 1 - 1e-9 & sc > 0, k^(-1 / pmax(sc, 1e-9)), 1), ids)
+    r
   }
-  why <- vapply(sol, `[[`, "", "why")
-  blockers <- data.frame(enabler_id = ids[!is.na(why)], reason = why[!is.na(why)], stringsAsFactors = FALSE)
-  list(resources = res, blockers = blockers, feasible = !nrow(blockers), target = target, scope = scope)
+  sched_of <- function(k, a) { r <- res_of(k); attr(r, "asap") <- ids[a]; schedule(e, cfg1, r, dep) }
+  ins <- milestones_in_scope(data, effective_targets(data, targets))
+  r <- data$milestone[ins[data$milestone$id], ]
+  deadline <- if (scope == "due") due_to_time(r$due) else rep(target, nrow(r))
+  # an enabler is only really live once its prerequisites are: count them in,
+  # so the solver never shortens an enabler to finish before what it needs
+  chain <- lapply(r$id, function(m) {
+    en <- unique(c(graph$chains[[m]]$direct, graph$chains[[m]]$foundation))
+    match(unique(c(en, ancestors(en, graph$prereq))), ids)
+  })
+  ready_of <- function(sch, j) max(sch$end[chain[[j]]])
+  blockers <- list(); missed <- list()
+  # the least each enabler of chain `ch` needs: give back resources one
+  # enabler at a time, as long as milestone j stays ready by `goal`
+  relax <- function(k, a, ch, j, goal, k0) {
+    for (i in ch[order(-sc[ch])]) {
+      if (k[i] >= k0[i] - 1e-9) next
+      ok <- function(v) { kk <- k; kk[i] <- v; ready_of(sched_of(kk, a), j) <= goal + 1e-9 }
+      if (ok(k0[i])) { k[i] <- k0[i]; next }
+      lo <- k[i]; hi <- k0[i]
+      for (it in 1:20) { mid <- (lo + hi) / 2; if (ok(mid)) lo <- mid else hi <- mid }
+      k[i] <- lo
+    }
+    k
+  }
+  for (j in order(deadline)) {
+    D <- deadline[j]; ch <- chain[[j]]
+    if (!length(ch) || ready_of(sched_of(k_req, asap), j) <= D + 1e-9) next
+    a <- asap; a[ch] <- a[ch] | movable[ch]                       # 1. start as soon as possible
+    kk <- function(x) { k <- k_req; k[ch] <- pmin(k[ch], pmax(k_min[ch], x)); k }
+    best <- ready_of(sched_of(kk(0), a), j)
+    goal <- if (best <= D + 1e-9) D else best                    # the date, or the best it can do
+    if (ready_of(sched_of(k_req, a), j) <= goal + 1e-9) { asap <- a; if (goal <= D + 1e-9) next }
+    else {                                                       # 2. the least extra resources
+      lo <- 0; hi <- 1
+      for (it in 1:30) { mid <- (lo + hi) / 2; if (ready_of(sched_of(kk(mid), a), j) <= goal + 1e-9) lo <- mid else hi <- mid }
+      k_req <- relax(kk(lo), a, ch, j, goal, k_req); asap <- a
+      if (goal <= D + 1e-9) next
+    }
+    sch <- sched_of(k_req, asap)
+    missed[[length(missed) + 1]] <- data.frame(milestone_id = r$id[j], ready = ready_of(sch, j), deadline = D)
+    # critical path: from the enabler that goes live last, back through the
+    # prerequisite each one waits for
+    c <- ch[which.max(sch$end[ch])]; path <- c
+    repeat {
+      p <- match(dep$requires_id[dep$enabler_id == ids[c]], ids)
+      p <- p[!is.na(p)]
+      if (!length(p) || sch$start[c] > max(sch$end[p]) + 1e-6) break
+      c <- p[which.max(sch$end[p])]; path <- c(c, path)
+    }
+    why <- vapply(path, function(i) {
+      if (frozen[i]) "history (already live)"
+      else if (!movable[i] && sch$start[i] <= plan$start_plan[i] + 1e-9 && i == path[1]) sprintf("already under way (started before %s)", q_start(now))
+      else if (sc[i] == 0) "rigid (scalability 0): more resources would not shorten it"
+      else if (k_min[i] > r_max^(-sc[i]) + 1e-9) "already as short as it can be (one quarter)"
+      else sprintf("at the resource limit (x%.0f)", r_max)
+    }, "")
+    first <- path[1]
+    if (!frozen[first] && sch$start[first] <= max(now, plan$start_plan[first] * !movable[first]) + 1e-6)
+      why[1] <- paste0(why[1], if (movable[first]) sprintf("; already starts at the earliest, %s", q_start(now)) else "")
+    blockers[[length(blockers) + 1]] <- data.frame(milestone_id = r$id[j], enabler_id = ids[path], reason = why,
+                                                   stringsAsFactors = FALSE)
+  }
+  res <- res_of(k_req)
+  attr(res, "asap") <- ids[asap]
+  bl <- if (length(blockers)) do.call(rbind, blockers) else
+    data.frame(milestone_id = character(0), enabler_id = character(0), reason = character(0))
+  mi <- if (length(missed)) do.call(rbind, missed) else data.frame(milestone_id = character(0), ready = numeric(0), deadline = numeric(0))
+  list(resources = res, blockers = bl, missed = mi, feasible = !nrow(mi), target = target, scope = scope,
+       n_milestones = nrow(r))
 }

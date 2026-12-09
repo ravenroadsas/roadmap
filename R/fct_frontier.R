@@ -35,7 +35,7 @@ frontier_evaluator <- function(data, graph, cfg, base = cfg) {
   my <- model_years(data, cfg)
   years <- my$years
   disc <- my$discount
-  sched <- schedule(data$enabler, cfg)
+  sched <- schedule(data$enabler, cfg, NULL, data$enabler_dependency)
   ready <- milestone_ready(graph, sched)
   parts <- cost_parts(data$enabler, cfg, years, sched)
   full <- parts$capex + parts$people + parts$opex

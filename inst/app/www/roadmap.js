@@ -83,8 +83,9 @@ function renderChrono(H){
       ce.forEach(e=>{const cy=y+7,x1=x(e.t0),x2=x(e.t1);pos[e.id]={cy,x1,x2};
         let cls='';if(H)cls=H.direct.has(e.id)?'on':H.en.has(e.id)?'found':'off';
         if(S.sel&&S.sel.type==='enabler'&&S.sel.id===e.id)cls+=' sel';if(e.issue)cls+=' issue';
-        const ghost=e.compression>0.005?`<rect class="c-ghost" x="${x1}" y="${cy-3}" width="${Math.max(2,x(e.t1_plan)-x1)}" height="6" rx="3"/>`:'';
-        const tip=`<b>${esc(e.name)}</b><br>${LV(e.level)} · ${esc(e.concept)} · ${esc(e.sub)}<br>${e.start} – ${e.end}${e.compression>0.005?' · '+Math.round(e.compression*100)+'% shorter':''}<br>${fmtM(e.cost)} to horizon${e.basis==='per_process'?' · per process ('+e.n+' of '+e.N+')':''}${e.issue?'<br><b>'+esc(e.issue)+'</b>':''}`;
+        const moved=e.compression>0.005||e.t0_plan-e.t0>0.01;
+        const ghost=moved?`<rect class="c-ghost" x="${x(e.t0_plan)}" y="${cy-3}" width="${Math.max(2,x(e.t1_plan)-x(e.t0_plan))}" height="6" rx="3"/>`:'';
+        const tip=`<b>${esc(e.name)}</b><br>${LV(e.level)} · ${esc(e.concept)} · ${esc(e.sub)}<br>${e.start} – ${e.end}${moved?'<br>scenario '+qlab(e.t0+0.001)+' – '+qlab(e.t1)+(e.t0_plan-e.t0>0.01?' · starts earlier':'')+(e.compression>0.005?' · '+Math.round(e.compression*100)+'% shorter':''):''}<br>${fmtM(e.cost)} to horizon${e.basis==='per_process'?' · per process ('+e.n+' of '+e.N+')':''}${e.issue?'<br><b>'+esc(e.issue)+'</b>':''}`;
         body.push(`<g class="c-bar ${cls}" data-sel="enabler:${e.id}" data-tip="${esc(tip)}"><text class="c-elab" x="26" y="${cy+3.5}">${esc(cut(e.name,28))}</text><text class="c-elv" x="${L-8}" y="${cy+3.5}">${LV(e.level)}</text>${ghost}<rect class="b ${e.grp}" x="${x1}" y="${cy-3}" width="${Math.max(3,x2-x1)}" height="6" rx="3"/></g>`);
         y+=16});
       y+=4});
@@ -101,7 +102,7 @@ function renderChrono(H){
     edges.push(xs<=b.x1+1?`<path class="c-edge bad" d="M${xs},${a.cy}C${xs+14},${a.cy} ${b.x1-14},${b.cy} ${b.x1},${b.cy}"/>`
       :`<path class="c-edge bad" d="M${xs},${a.cy}L${xs},${b.cy}"/>`)}));
   box.innerHTML=`<svg width="${W}" height="${Ht}" viewBox="0 0 ${W} ${Ht}" role="img" aria-label="Chronogram">${grid.join('')}${edges.join('')}${body.join('')}</svg>`;
-  q('.rm-legend').innerHTML='<span><i class="lg mstrip"></i>process maturity over time (M1 light → M5 dark)</span><span><i class="lg dot lvl">3</i>milestone and its level</span><span><i class="lg hollow"></i>moves no metric</span><span><i class="lg late"></i>late: ready after due</span><span><i class="lg ghost"></i>plan duration, when shortened</span>'}
+  q('.rm-legend').innerHTML='<span><i class="lg mstrip"></i>process maturity over time (M1 light → M5 dark)</span><span><i class="lg dot lvl">3</i>milestone and its level</span><span><i class="lg hollow"></i>moves no metric</span><span><i class="lg late"></i>late: ready after due</span><span><i class="lg ghost"></i>plan dates, when brought forward or shortened</span>'}
 
 /* ---------- value chain ---------- */
 function renderChain(H){
