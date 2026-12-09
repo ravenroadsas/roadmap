@@ -363,11 +363,22 @@ frontier_chart <- function(fr, scen_row = NA, pick = NA, y = c("npv", "roi"), W 
       if (i == best || identical(i, pick)) "6" else "4.5", i, tip(i, if (i == best) best_lbl else sprintf("Frontier portfolio %d", j))),
       if (top) sprintf('<text class="fr-clip" x="%.1f" y="%.1f">%s \u2191</text>', sx(pts$investment[i]) + 9, sy(fy[j]) + 12, ylab(fy[j])))
   }
-  mark <- function(i, cls, label) if (!is.na(i) && !is.na(yv[i])) sprintf('<g class="%s" data-pick="%d" data-tip="%s"><path d="M%.1f,%.1fl7,7l-7,7l-7,-7z"/><text x="%.1f" y="%.1f">%s</text></g>',
-    cls, i, tip(i, label), sx(pts$investment[i]), sy(yv[i]) - 7, sx(pts$investment[i]) + 10, sy(yv[i]) + 4, label) else ""
+  # label placement: base/scenario labels go right and reference labels left, unless that runs into a neighbouring marker
+  near <- function(i, js, dx) { js <- unlist(js); js <- js[!is.na(js) & !is.na(yv[js]) & js != i]
+    any(abs(sy(yv[js]) - sy(yv[i])) < 16 & (sx(pts$investment[js]) - sx(pts$investment[i])) * sign(dx) > 0 &
+        abs(sx(pts$investment[js]) - sx(pts$investment[i])) < abs(dx)) }
+  marks <- c(fr$base, scen_row)
+  mark <- function(i, cls, label) { if (is.na(i) || is.na(yv[i])) return("")
+    left <- near(i, fr$refs, 90)
+    sprintf('<g class="%s" data-pick="%d" data-tip="%s"><path d="M%.1f,%.1fl7,7l-7,7l-7,-7z"/><text x="%.1f" y="%.1f"%s>%s</text></g>',
+      cls, i, tip(i, label), sx(pts$investment[i]), sy(yv[i]) - 7, sx(pts$investment[i]) + if (left) -10 else 10, sy(yv[i]) + 4,
+      if (left) ' text-anchor="end"' else "", label) }
   # references (all at M3 / M4 / M5): hollow squares, labelled on the left
-  ref <- function(i, label) if (!is.na(i) && !is.na(yv[i])) sprintf('<g class="fr-mk ref" data-pick="%d" data-tip="%s"><rect x="%.1f" y="%.1f" width="10" height="10"/><text x="%.1f" y="%.1f" text-anchor="end">%s</text></g>',
-    i, tip(i, label), sx(pts$investment[i]) - 5, sy(yv[i]) - 5, sx(pts$investment[i]) - 9, sy(yv[i]) + 4, label) else ""
+  ref <- function(i, label) { if (is.na(i) || is.na(yv[i])) return("")
+    right <- near(i, marks, -60)
+    sprintf('<g class="fr-mk ref" data-pick="%d" data-tip="%s"><rect x="%.1f" y="%.1f" width="10" height="10"/><text x="%.1f" y="%.1f" text-anchor="%s">%s</text></g>',
+      i, tip(i, label), sx(pts$investment[i]) - 5, sy(yv[i]) - 5, sx(pts$investment[i]) + if (right) 9 else -9, sy(yv[i]) + 4,
+      if (right) "start" else "end", label) }
   o <- c(o, vapply(names(fr$refs), function(k) ref(fr$refs[[k]], k), ""),
          mark(fr$base, "fr-mk base", "Base"), if (!identical(scen_row, fr$base)) mark(scen_row, "fr-mk scen", "Scenario"))
   htmltools::HTML(sprintf('<svg class="chart frontier" viewBox="0 0 %d %d" role="img" aria-label="Efficient frontier">%s</svg>',
