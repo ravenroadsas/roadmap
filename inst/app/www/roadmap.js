@@ -224,7 +224,7 @@ function renderAccel(){
   const st=A.steps,lim=A.limit,K=lim?lim.k:st[st.length-1].k,n=K+1,L=56,Rm=24,H=320,T=26,B=46,cw=(W-L-Rm)/n;
   st.forEach((s,i)=>{s.dnpv=i?s.npv-st[i-1].npv:0});            // NPV gained by this quarter (net of its cost)
   const best=st.reduce((a,s)=>s.npv>a.npv+1e-9?s:a,st[0]);
-  const cx=k=>L+cw*(K-k+.5),mx=Math.max(.1,...st.map(s=>Math.max(s.marginal,s.dnpv)))*1.18,mn=Math.min(0,...st.map(s=>s.dnpv));
+  const cx=k=>L+cw*(K-k+.5),mx=Math.max(.1,...st.map(s=>Math.max(s.marginal,s.npv)))*1.18,mn=Math.min(0,...st.map(s=>s.npv));
   const nice=v=>{const p=Math.pow(10,Math.floor(Math.log10(v))),m=v/p;return(m<=1?1:m<=2?2:m<=5?5:10)*p};
   const step=nice((mx-mn)/4),top=Math.ceil(mx/step)*step,bot=mn<-1e-9?Math.floor(mn/step)*step:0,sy=v=>T+(top-v)/(top-bot)*(H-T-B);
   const dg=step<1?1:0;let o='';
@@ -235,9 +235,9 @@ function renderAccel(){
     o+=`<g data-tip="${esc(`<b>${lim.k} quarter${lim.k>1?'s':''} earlier (${qlab(lim.target)}): out of reach</b><br>best possible: ${qlab(lim.best)}, even at ×${A.r_max} resources<br>limited by: ${lim.blockers.map(esc).join(', ')}`)}">`+
       `<rect class="a-out" x="${x0+2}" y="${y0}" width="${cw-4}" height="${H-B-y0}"/><text class="a-out-t" x="${x0+cw/2}" y="${T+8}" text-anchor="middle">out of reach</text>`+
       `<text class="a-out-s" x="${x0+cw/2}" y="${T+22}" text-anchor="middle">best ${qlab(lim.best)}</text></g>`}
-  o+=`<polyline class="a-line npv" points="${st.map(s=>cx(s.k)+','+sy(s.dnpv)).join(' ')}"/>`;
-  st.forEach(s=>{if(s.k)o+=`<rect class="a-sq" x="${cx(s.k)-4}" y="${sy(s.dnpv)-4}" width="8" height="8"/>`});
-  if(best.k>0)o+=`<circle class="a-best" cx="${cx(best.k)}" cy="${sy(best.dnpv)}" r="9"/><text class="a-lbl b halo" x="${cx(best.k)}" y="${sy(best.dnpv)+24}" text-anchor="middle">best NPV</text>`;
+  o+=`<polyline class="a-line npv" points="${st.map(s=>cx(s.k)+','+sy(s.npv)).join(' ')}"/>`;
+  st.forEach(s=>{if(s.k)o+=`<rect class="a-sq" x="${cx(s.k)-4}" y="${sy(s.npv)-4}" width="8" height="8"/>`});
+  if(best.k>0)o+=`<circle class="a-best" cx="${cx(best.k)}" cy="${sy(best.npv)}" r="9"/><text class="a-lbl b halo" x="${cx(best.k)}" y="${sy(best.npv)-16}" text-anchor="middle">optimum +${fmtM(best.npv,1)}</text>`;
   o+=`<polyline class="a-line" points="${st.map(s=>cx(s.k)+','+sy(s.marginal)).join(' ')}"/>`;
   const tipOf=s=>s.k===0?`<b>Planned delivery: ${qlab(A.plan)}</b><br>${A.n} milestone${A.n>1?'s':''} in scope, plan resources`:
     `<b>${s.k} quarter${s.k>1?'s':''} earlier: all ${A.n} milestones by ${qlab(s.target)}</b><br>investment this quarter: ${fmtM(s.marginal,2)}<br>NPV gained this quarter: ${s.dnpv>=0?'+':''}${fmtM(s.dnpv,2)}<br>total additional investment: ${fmtM(s.extra,2)}<br>opex starting earlier: ${fmtM(s.opex,2)}<br>NPV change vs plan: ${s.npv>=0?'+':''}${fmtM(s.npv,2)}<br>${s.moved} enabler${s.moved===1?'':'s'} start earlier · ${s.sped} with more resources`;
@@ -247,16 +247,14 @@ function renderAccel(){
   // reading guide, as on the slide: cheap first quarters, steep once blockers bind
   const cheap=st.filter(s=>s.k>0&&s.marginal<=.35*Math.max(...st.map(x=>x.marginal)));
   if(cheap.length&&cheap.length<st.length-1){const r=cheap[0];o+=`<text class="a-note" x="${W-Rm}" y="${T+4}" text-anchor="end">early quarters: low cost, mostly sequencing</text>`}
-  if(st.length>2&&last.marginal>1.8*st[1].marginal){const y=sy(last.marginal);
-    o+=`<text class="a-note b halo" x="${cx(last.k)+9}" y="${y-30>T?y-28:y+22}">blockers bind: cost rises steeply</text>`}
   const tr=st.map(s=>`<tr${s.k===0?' class="d-past"':''}><td>${s.k===0?'Plan':s.k+' earlier'}</td><td>${qlab(s.k===0?A.plan:s.target)}</td><td class="r">${s.k?fmtM(s.marginal,2):'–'}</td><td class="r">${s.k?fmtM(s.extra,2):'–'}</td><td class="r">${s.k?fmtM(s.opex,2):'–'}</td><td class="r${s.dnpv<0?' neg':''}">${s.k?(s.dnpv>=0?'+':'')+fmtM(s.dnpv,2):'–'}</td><td class="r${s.npv<0?' neg':''}">${s.k?(s.npv>=0?'+':'')+fmtM(s.npv,2):'–'}</td><td class="r">${s.k?s.moved:'–'}</td><td class="r">${s.k?s.sped:'–'}</td></tr>`).join('')+
     (lim?`<tr class="a-out-r"><td>${lim.k} earlier</td><td>${qlab(lim.target)}</td><td colspan="7">out of reach: best ${qlab(lim.best)} at ×${A.r_max} · limited by ${lim.blockers.map(esc).join(', ')}</td></tr>`:'');
   box.innerHTML=`<div class="dlv">`+
     `<div class="d-h"><span>Additional investment to accelerate one more quarter</span><span class="hint">all ${A.n} milestones in scope · planned delivery ${qlab(A.plan)} · resources up to ×${A.r_max}${best.k>0?` · best NPV: ${best.k} quarter${best.k>1?'s':''} earlier (${qlab(best.target)}), +${fmtM(best.npv,1)} vs plan`:' · accelerating does not raise the NPV'}</span></div>`+
-    `<div class="d-keys"><span class="d-key"><i class="a-k"></i>additional investment for this quarter (capex + people)</span><span class="d-key"><i class="a-k npv"></i>NPV gained by this quarter (net of its cost, discounted)</span></div>`+
+    `<div class="d-keys"><span class="d-key"><i class="a-k"></i>additional investment for this quarter (capex + people)</span><span class="d-key"><i class="a-k npv"></i>NPV vs plan, cumulative (net of all costs, discounted): the highest point is the optimum</span></div>`+
     `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Additional investment and NPV gained per quarter of acceleration">${o}</svg>`+
     `<div class="d-h"><span>Quarter by quarter</span><span class="hint">enablers that start earlier / get more resources</span></div><table class="tt d-tbl a-tbl"><thead><tr><th>Delivery</th><th>By</th><th class="r">This quarter</th><th class="r">Total extra</th><th class="r">Opex earlier</th><th class="r">NPV this quarter</th><th class="r">NPV vs plan</th><th class="r" title="enablers that start earlier">Earlier</th><th class="r" title="enablers with more resources">Resourced</th></tr></thead><tbody>${tr}</tbody></table></div>`;
-  q('.rm-legend').innerHTML='<span>For each quarter earlier, the cheapest way to have every milestone in scope ready by then: start enablers earlier first (free), then the least extra resources, up to the resource-multiplier maximum · investment = capex + people against the plan, before discounting · NPV gained = change in NPV from one quarter to the next, net of all costs: worth accelerating while it is above zero, the best total NPV is circled · follows the scenario levers, maturity targets and the scope; the scenario\'s own acceleration setting is not applied</span>'}
+  q('.rm-legend').innerHTML='<span>For each quarter earlier, the cheapest way to have every milestone in scope ready by then: start enablers earlier first (free), then the least extra resources, up to the resource-multiplier maximum · investment = capex + people against the plan, before discounting · NPV vs plan = total NPV change against the plan, net of all costs, same horizon and discounting; the optimum (highest point) is circled; NPV this quarter in the table = the step from the quarter before · follows the scenario levers, maturity targets and the scope; the scenario\'s own acceleration setting is not applied</span>'}
 
 function render(){
   if(!S.p||!root())return;const H=highlight();
