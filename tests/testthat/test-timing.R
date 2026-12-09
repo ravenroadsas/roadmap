@@ -134,3 +134,25 @@ test_that("acceleration curve: cost per quarter earlier, up to the first date ou
   p <- accel_payload(cv)
   expect_equal(p$n, cv$n_milestones)
 })
+
+test_that("compression limit, mobilisation lag and partner rates for the extra people", {
+  d <- tiny_data(); e <- d$enabler; dep <- d$enabler_dependency
+  sch <- function(...) { s <- schedule(e, tiny_cfg(...), c(E1 = 1, E2 = 4, E3 = 1, E4 = 1), dep); s[s$id == "E2", ] }
+  expect_equal(sch()$duration, 0.25)                                   # pure law: 1 x 4^-1
+  s <- sch(max_compression = 0.25)
+  expect_equal(s$duration, 0.75)                                       # no more than 25% shorter
+  expect_equal(s$resources, 1 / 0.75)                                  # only the people that help are paid
+  s <- sch(max_compression = 0.25, mobilisation_years = 0.75)          # extra people from 2026.75; E2 starts 2026.5
+  expect_equal(s$duration, 0.25 + 0.75 * 0.75)
+  expect_equal(s$split, 2026.75)
+  # extra people are partners at the premium; the team itself costs the same per year
+  cfg <- tiny_cfg(partner_premium = 0.5, fte_cost = 1000)
+  r <- c(E1 = 1, E2 = 2, E3 = 1, E4 = 1)
+  s2 <- schedule(e, cfg, r, dep); s1 <- schedule(e, cfg, NULL, dep)
+  c2 <- cost_parts(e, cfg, 2026:2028, s2); c1 <- cost_parts(e, cfg, 2026:2028, s1)
+  i <- e$id == "E2"; dur <- s2$duration[i]
+  expect_equal(sum(c2$people_internal["E2", ]), e$fte_internal[i] * dur)
+  team <- e$fte_internal[i] + e$fte_partner[i]
+  expect_equal(sum(c2$people_partner["E2", ]), e$fte_partner[i] * 1.5 * dur + team * 1.5 * dur)
+  expect_gt(sum(c2$people["E2", ]), sum(c1$people["E2", ]))
+})

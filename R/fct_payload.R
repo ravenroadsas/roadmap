@@ -91,6 +91,7 @@ viz_payload <- function(data, model, query = "", ns_prefix = "") {
 accel_payload <- function(cv) {
   st <- cv$steps
   list(plan = if (is.na(cv$plan)) NULL else cv$plan, r_max = cv$r_max, n = cv$n_milestones,
+       cmax = cv$max_compression %||% 0.25, mob = cv$mobilisation_years %||% 0.25,
        steps = if (nrow(st)) st else list(),
        limit = if (is.null(cv$limit)) NULL else
          list(k = cv$limit$k, target = cv$limit$target, best = cv$limit$best, blockers = as.list(cv$limit$blockers)))

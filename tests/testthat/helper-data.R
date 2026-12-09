@@ -40,7 +40,7 @@ tiny_data <- function(t = tiny_tables()) prepare_data(t)
 tiny_cfg <- function(...) {
   cfg <- list(oil_price = 75, realization = 1, adoption_years = 1, cost_multiplier = 1,
               fte_cost = 100, partner_premium = 0, discount_rate = 0, horizon_end = 2030,
-              resource_multiplier = 1)
+              resource_multiplier = 1, max_compression = 0.9, mobilisation_years = 0)
   utils::modifyList(cfg, list(...))
 }
 tiny_model <- function(..., targets = NULL, scope = NULL, resources = NULL, t = tiny_tables()) {

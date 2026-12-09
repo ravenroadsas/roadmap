@@ -102,17 +102,32 @@ schedule <- function(enabler, cfg, resources = NULL, dep = NULL, light = FALSE) 
   # resources only shorten what is left
   done <- ifelse(!frozen & s_plan < now & f_plan > now, now - s_plan, 0)
   rest <- d_plan - done
-  d2 <- pmax(rest * r_e^(-sc), pmin(rest, 0.25))
-  d <- done + d2
-  s <- schedule_starts(enabler$id, s_plan, f_plan, d, dep, attr(resources, "asap"),
-                       now = now, frozen = frozen)
+  # extra resources only arrive after the mobilisation lag; until then the
+  # enabler runs at plan pace. No enabler gets more than max_compression
+  # shorter than its plan (the 'impossible zone' of schedule compression).
+  mob <- now + (cfg$mobilisation_years %||% 0.25)
+  cmax <- min(max(cfg$max_compression %||% 0.25, 0), 0.9)
+  kf <- pmax(r_e^(-sc), 1 - cmax)                   # compression of the accelerated part
+  acc <- r_e > 1 + 1e-9
+  # duration once extra people are there from the start (no wait for mobilisation)
+  d_fast <- done + ifelse(acc, pmax(rest * kf, pmin(rest, 0.25)), rest)
+  lag <- list(acc = acc, mob = mob, done = done, rest = rest, k = kf)
+  s <- schedule_starts(enabler$id, s_plan, f_plan, d_fast, dep, attr(resources, "asap"),
+                       now = now, frozen = frozen, lag = lag)
+  pre <- ifelse(acc, pmin(rest, pmax(0, mob - (s + done))), rest)
+  rem <- rest - pre
+  d2 <- ifelse(acc, pmax(rem * kf, pmin(rem, 0.25)), 0)
+  d <- done + pre + d2
+  # the rate actually used: compression floored by max_compression needs fewer people
+  r_eff <- ifelse(sc > 0 & d2 > 1e-9 & rest - pre > 1e-9, pmin(r_e, (d2 / (rest - pre))^(-1 / pmax(sc, 1e-9))), 1)
+  r_e <- ifelse(r_e > 1 + 1e-9, pmax(1, r_eff), r_e)
   if (light) return(list(id = enabler$id, start = s, end = s + d))   # solver: dates only
   data.frame(id = enabler$id, start = s, start_plan = s_plan, shift = s_plan - s,
-             split = s + done,                      # plan intensity before, x resources after
+             split = s + done + pre,                # plan intensity before, x resources after
              end_plan = f_plan, end = s + d,
              duration_plan = d_plan, duration = d, scalability = sc,
              resources = r_e, compression = 1 - d / d_plan,
-             people_factor = r_e, cost_factor = (done + r_e * d2) / d_plan,
+             people_factor = r_e, cost_factor = (done + pre + r_e * d2) / d_plan,
              stringsAsFactors = FALSE)
 }
 
@@ -123,11 +138,18 @@ schedule <- function(enabler, cfg, resources = NULL, dep = NULL, light = FALSE) 
 #' gap (or overlap) of the plan is kept. Enablers listed in `asap` start as
 #' soon as their prerequisites are live (or at `now` if they have none). No
 #' enabler starts later than planned, or before `now`.
-schedule_starts <- function(ids, s_plan, f_plan, d, dep, asap = NULL, now, frozen) {
+schedule_starts <- function(ids, s_plan, f_plan, d, dep, asap = NULL, now, frozen, lag = NULL) {
   s <- s_plan
+  # duration of enabler i starting at st: accelerated enablers run at plan
+  # pace until the extra people arrive (lag$mob)
+  dur <- if (is.null(lag)) function(i, st) d[i] else function(i, st) {
+    if (!lag$acc[i] || st + lag$done[i] >= lag$mob) return(d[i])
+    pre <- min(lag$rest[i], lag$mob - st - lag$done[i]); rem <- lag$rest[i] - pre
+    lag$done[i] + pre + max(rem * lag$k[i], min(rem, 0.25))
+  }
   asap <- ids %in% asap
   dep <- if (is.null(dep)) NULL else dep[dep$enabler_id %in% ids & dep$requires_id %in% ids, ]
-  if ((is.null(dep) || !nrow(dep)) && !any(asap)) return(s)
+  if ((is.null(dep) || !nrow(dep)) && !any(asap)) return(s)   # starts as planned
   n <- length(ids)
   pre <- if (is.null(dep) || !nrow(dep)) rep(list(integer(0)), n) else
     unname(split(match(dep$requires_id, ids), factor(dep$enabler_id, levels = ids)))
@@ -149,7 +171,8 @@ schedule_starts <- function(ids, s_plan, f_plan, d, dep, asap = NULL, now, froze
       if (asap[i]) cand <- min(cand, if (length(p)) pe else now)
       s[i] <- max(cand, now)
     }
-    live[i] <- if (length(p)) max(s[i] + d[i], live[p]) else s[i] + d[i]
+    e_i <- s[i] + dur(i, s[i])
+    live[i] <- if (length(p)) max(e_i, live[p]) else e_i
   }
   s
 }
@@ -177,7 +200,9 @@ topo_order <- function(pre) {
 #'   the build, in three parts: the internal dedicated team at the loaded FTE
 #'   cost; part-time subject-matter experts (SMEs) at the loaded FTE cost x
 #'   `sme_cost_factor` (1 = fully charged, 0 = absorbed by the business);
-#'   partners at the FTE cost plus the partner premium
+#'   partners at the FTE cost plus the partner premium. Extra people that
+#'   accelerate an enabler (resources above 1) are partners: they cost the
+#'   FTE cost plus the partner premium
 #' * opex: from the scenario go-live to the horizon
 #' Everything is multiplied by the cost multiplier lever.
 #' @return list of matrices (enabler x year): capex, people (= people_internal
@@ -195,16 +220,22 @@ cost_parts <- function(enabler, cfg, years, sched = schedule(enabler, cfg)) {
   capex <- enabler$capex_musd * m / sched$duration_plan      # per year at plan intensity
   a <- if (is.null(sched$split)) s else sched$split
   r <- sched$people_factor
-  build <- function(y) overlap(s, a, y) + r * overlap(a, f, y)  # plan intensity, then x resources
+  # the team works at plan intensity for the whole build; the extra people
+  # that accelerate it (r - 1 times the team, after the split) are partners,
+  # hired at the partner premium. Capex follows the effort.
+  build <- function(y) overlap(s, a, y) + r * overlap(a, f, y)
+  base <- function(y) overlap(s, f, y)
+  extra <- function(y) (r - 1) * overlap(a, f, y)
+  p_extra <- rate(enabler$fte_internal + sme + enabler$fte_partner, 1 + cfg$partner_premium)
   mk <- function(f_year) {
     matrix(vapply(years, f_year, numeric(nrow(enabler))), nrow = nrow(enabler),
            dimnames = list(enabler$id, years))
   }
   out <- list(
     capex = mk(function(y) capex * build(y)),
-    people_internal = mk(function(y) p_int * build(y)),
-    people_sme = mk(function(y) p_sme * build(y)),
-    people_partner = mk(function(y) p_par * build(y)),
+    people_internal = mk(function(y) p_int * base(y)),
+    people_sme = mk(function(y) p_sme * base(y)),
+    people_partner = mk(function(y) p_par * base(y) + p_extra * extra(y)),
     opex = mk(function(y) enabler$opex_musd_yr * m * overlap(f, horizon, y))
   )
   out$people <- out$people_internal + out$people_sme + out$people_partner
@@ -218,11 +249,14 @@ cost_parts <- function(enabler, cfg, years, sched = schedule(enabler, cfg)) {
 #' @param factor optional per-enabler scope factor (0 = not needed).
 fte_parts <- function(enabler, years, sched, factor = NULL) {
   a <- if (is.null(sched$split)) sched$start else sched$split
-  b <- matrix(vapply(years, function(y) overlap(sched$start, a, y) + sched$people_factor * overlap(a, sched$end, y),
-                     numeric(nrow(enabler))), nrow = nrow(enabler), dimnames = list(enabler$id, years))
+  mk <- function(f_year) matrix(vapply(years, f_year, numeric(nrow(enabler))), nrow = nrow(enabler),
+                                dimnames = list(enabler$id, years))
+  b <- mk(function(y) overlap(sched$start, sched$end, y))
+  x <- mk(function(y) (sched$people_factor - 1) * overlap(a, sched$end, y))   # extra people: partners
   f <- if (is.null(factor)) 1 else factor[enabler$id]
   sme <- if (is.null(enabler$fte_sme)) rep(0, nrow(enabler)) else enabler$fte_sme
-  list(internal = b * enabler$fte_internal * f, sme = b * sme * f, partner = b * enabler$fte_partner * f)
+  list(internal = b * enabler$fte_internal * f, sme = b * sme * f,
+       partner = (b * enabler$fte_partner + x * (enabler$fte_internal + sme + enabler$fte_partner)) * f)
 }
 
 #' Milestone ready date: latest go-live across its required enablers and their prerequisites
@@ -580,9 +614,10 @@ solve_target <- function(data, graph, cfg, target = NA_real_,
   now <- if (!is.null(vy) && !is.na(vy)) vy else min(plan$start_plan)
   frozen <- plan$end_plan <= now + 1e-9 & !is.null(vy)
   movable <- !frozen & plan$start_plan >= now - 1e-9
-  rest <- plan$end_plan - plan$split                                  # what is left to build
+  rest <- plan$end_plan - pmax(plan$start_plan, now)                 # what is left to build
   floor_k <- ifelse(rest > 0, pmin(rest, 0.25) / pmax(rest, 1e-9), 1)
-  k_min <- ifelse(sc > 0 & !frozen, pmax(r_max^(-sc), floor_k), 1)   # the shortest each can be
+  cmax <- min(max(cfg$max_compression %||% 0.25, 0), 0.9)
+  k_min <- ifelse(sc > 0 & !frozen, pmax(r_max^(-sc), 1 - cmax, floor_k), 1)   # the shortest each can be
   k_req <- rep(1, n); asap <- rep(FALSE, n)
   res_of <- function(k) {
     r <- stats::setNames(ifelse(k < 1 - 1e-9 & sc > 0, k^(-1 / pmax(sc, 1e-9)), 1), ids)
@@ -642,7 +677,8 @@ solve_target <- function(data, graph, cfg, target = NA_real_,
       if (frozen[i]) "history (already live)"
       else if (!movable[i] && sch$start[i] <= plan$start_plan[i] + 1e-9 && i == path[1]) sprintf("already under way (started before %s)", q_start(now))
       else if (sc[i] == 0) "rigid (scalability 0): more resources would not shorten it"
-      else if (k_min[i] > r_max^(-sc[i]) + 1e-9) "already as short as it can be (one quarter)"
+      else if (floor_k[i] >= k_min[i] - 1e-9 && floor_k[i] > r_max^(-sc[i])) "already as short as it can be (one quarter)"
+      else if (1 - cmax > r_max^(-sc[i]) + 1e-9) sprintf("at the compression limit (%.0f%% shorter than plan)", 100 * cmax)
       else sprintf("at the resource limit (x%.0f)", r_max)
     }, "")
     first <- path[1]
