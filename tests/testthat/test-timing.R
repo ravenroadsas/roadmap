@@ -12,7 +12,7 @@ test_that("a milestone in scope is late when its chain goes live after the due m
 })
 
 test_that("late dependencies are counted on the scenario schedule", {
-  m <- tiny_model(resources = c(E2 = 4))                     # E2 ends before its prerequisite E1
+  m <- tiny_model(resources = c(E2 = 16))                    # E2 ends before its prerequisite E1
   late <- m$issues[m$issues$type == "prereq_ends_later", ]
   expect_equal(c(late$enabler_id, late$related_id), c("E2", "E1"))
 })
@@ -21,7 +21,7 @@ test_that("solve_target: due dates and a common date, with blockers, on the mile
   d <- prepare_data(late_tables()); g <- build_graph(d)
   sol <- solve_target(d, g, tiny_cfg(), scope = "due")
   expect_true(sol$feasible)
-  expect_equal(sol$resources[["E2"]], 1 / 0.75)
+  expect_equal(sol$resources[["E2"]], 1 / 0.75^2)          # 25% shorter at s = 1: (0.75)^-2 people
   expect_equal(nrow(run_model(d, g, tiny_cfg(), resources = sol$resources)$late), 0)
   expect_equal(sol$resources[["E4"]], 1)
   sol0 <- solve_target(d, g, tiny_cfg(), scope = "due", targets = c(P1 = 2, P2 = 1))
@@ -50,7 +50,7 @@ test_that("accelerating a prerequisite brings its dependents and their milestone
   t <- tiny_tables(); t$enabler$scalability[t$enabler$id == "E1"] <- 1
   d <- prepare_data(t); g <- build_graph(d)
   plan <- run_model(d, g, tiny_cfg())
-  m <- run_model(d, g, tiny_cfg(), resources = c(E1 = 2))     # E1: 2026.0 -> 2026.5 instead of 2027.0
+  m <- run_model(d, g, tiny_cfg(), resources = c(E1 = 4))     # E1: 2026.0 -> 2026.5 instead of 2027.0
   s <- m$schedule
   expect_equal(s$end[s$id == "E1"], 2026.5)
   expect_equal(s$shift[s$id == "E2"], 0.5)                     # E2 (needs E1) starts half a year earlier
@@ -98,13 +98,13 @@ test_that("target date out of reach: the missed milestones and their critical pa
 test_that("under way at the valuation date: only the remaining work is shortened, and paid for at the new rate", {
   d <- tiny_data()                                             # E2: 2026Q3-2027Q2, scalability 1, capex 2
   cfg <- tiny_cfg(valuation_year = 2027)
-  s <- schedule(d$enabler, cfg, c(E2 = 2), d$enabler_dependency)
+  s <- schedule(d$enabler, cfg, c(E2 = 4), d$enabler_dependency)
   e2 <- s[s$id == "E2", ]
   expect_equal(e2$start, 2026.5)                               # the half already done keeps the plan
-  expect_equal(e2$end, 2027.25)                                # the other half: 0.5 / 2
-  expect_equal(e2$cost_factor, 1)                              # scalability 1: same effort, faster
+  expect_equal(e2$end, 2027.25)                                # the other half in half the time
+  expect_equal(e2$cost_factor, 1.5)                            # scalability 1: the remaining half costs double
   cp <- cost_parts(d$enabler, cfg, 2026:2027, s)
-  expect_equal(unname(cp$capex["E2", ]), c(1, 1))              # 2026 spend unchanged
+  expect_equal(unname(cp$capex["E2", ]), c(1, 2))              # 2026 spend unchanged
 })
 
 test_that("an enabler that ends before its prerequisites does not let its dependents start", {
@@ -113,7 +113,7 @@ test_that("an enabler that ends before its prerequisites does not let its depend
                                           start_q = "2027Q3", end_q = "2027Q4"))
   t$enabler_dependency <- rbind(t$enabler_dependency, data.frame(enabler_id = "E5", requires_id = "E2"))
   d <- prepare_data(t)
-  r <- c(E2 = 4); attr(r, "asap") <- "E5"
+  r <- c(E2 = 16); attr(r, "asap") <- "E5"
   s <- schedule(d$enabler, tiny_cfg(), r, d$enabler_dependency)
   expect_equal(s$end[s$id == "E2"], 2026.75)                   # E2 is done, but E1 only goes live in 2027.0
   expect_equal(s$start[s$id == "E5"], 2027)
@@ -138,10 +138,10 @@ test_that("acceleration curve: cost per quarter earlier, up to the first date ou
 test_that("compression limit, mobilisation lag and partner rates for the extra people", {
   d <- tiny_data(); e <- d$enabler; dep <- d$enabler_dependency
   sch <- function(...) { s <- schedule(e, tiny_cfg(...), c(E1 = 1, E2 = 4, E3 = 1, E4 = 1), dep); s[s$id == "E2", ] }
-  expect_equal(sch()$duration, 0.25)                                   # pure law: 1 x 4^-1
+  expect_equal(sch()$duration, 0.5)                                    # 4x people at s = 1: half the time
   s <- sch(max_compression = 0.25)
   expect_equal(s$duration, 0.75)                                       # no more than 25% shorter
-  expect_equal(s$resources, 1 / 0.75)                                  # only the people that help are paid
+  expect_equal(s$resources, 1 / 0.75^2)                                # only the people that help are paid
   s <- sch(max_compression = 0.25, mobilisation_years = 0.75)          # extra people from 2026.75; E2 starts 2026.5
   expect_equal(s$duration, 0.25 + 0.75 * 0.75)
   expect_equal(s$split, 2026.75)

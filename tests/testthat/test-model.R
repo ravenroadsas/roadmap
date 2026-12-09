@@ -22,15 +22,18 @@ test_that("cost parts: capex over the build, people from concept FTE, opex after
   expect_equal(sum(tiny_model(cost_multiplier = 1.5)$full_cost), 1.5 * sum(m$full_cost))
 })
 
-test_that("scalability: 0 rigid, 1 linear, <1 diminishing, >1 better than linear", {
+test_that("scalability: time-cost law, half the time costs 2^(1/s)", {
   d <- tiny_data()
   d$enabler$start_q <- "2026Q1"; d$enabler$end_q <- "2027Q4"
   sch <- function(sc, r) schedule(transform(d$enabler, scalability = sc), tiny_cfg(resource_multiplier = r))
-  expect_equal(sch(0, 2)$duration, rep(2, 4))
-  expect_equal(sch(1, 2)$duration, rep(1, 4))
-  expect_equal(sch(1, 2)$cost_factor, rep(1, 4))
-  expect_gt(sch(0.5, 2)$cost_factor[1], 1)
-  expect_lt(sch(1.5, 2)$cost_factor[1], 1)
+  expect_equal(sch(0, 2)$duration, rep(2, 4))                  # rigid
+  expect_equal(sch(1, 4)$duration, rep(1, 4))                  # linear: half the time with 4x people ...
+  expect_equal(sch(1, 4)$cost_factor, rep(2, 4))               # ... costs double
+  expect_equal(sch(0.5, 8)$duration, rep(1, 4))                # s = 0.5: half the time ...
+  expect_equal(sch(0.5, 8)$cost_factor, rep(4, 4))             # ... costs x4
+  h <- 2^(2.5 / 1.5)                                           # s = 1.5: half the time ...
+  expect_equal(sch(1.5, h)$duration, rep(1, 4))
+  expect_lt(sch(1.5, h)$cost_factor[1], 2)                     # ... costs less than double
 })
 
 test_that("targets: kept between current level and M5; scope leaves processes at their current level", {

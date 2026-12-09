@@ -55,16 +55,16 @@ prepare_data <- function(tables) {
 #' Scenario schedule for each enabler
 #'
 #' The scenario lever `resource_multiplier` (r, 1 = plan) adds resources
-#' to every enabler. Each enabler's `scalability` (s) says how its
-#' duration responds:
+#' to every enabler. Each enabler's `scalability` (s) sets its time-cost law:
+#' shortening it to a share c of its duration multiplies the cost of the
+#' shortened part by c^(-1/s), which takes r = c^(-(1+s)/s) times the people:
 #'
-#'   duration = plan duration x r^(-s)        (start date fixed)
+#'   duration = plan duration x r^(-s/(1+s)),  cost = plan cost x c^(-1/s)
 #'
-#' * s = 1: linear. Double the resources, half the time, same total cost.
-#' * s > 1: scales better than linear (e.g. many independent work
-#'   packages). The time saved is more than proportional and total cost falls.
-#' * 0 < s < 1: diminishing returns. Each extra resource buys less time
-#'   and total cost rises.
+#' * s = 1: linear. Half the time costs double.
+#' * s > 1: better than linear: half the time costs less than double.
+#' * 0 < s < 1: more than linear: half the time costs x4 at s = 0.5 and
+#'   x5.7 at s = 0.4.
 #' * s = 0: rigid. Extra resources would not shorten it, so none are
 #'   added and the enabler keeps its plan dates and cost.
 #'
@@ -107,7 +107,12 @@ schedule <- function(enabler, cfg, resources = NULL, dep = NULL, light = FALSE) 
   # shorter than its plan (the 'impossible zone' of schedule compression).
   mob <- now + (cfg$mobilisation_years %||% 0.25)
   cmax <- min(max(cfg$max_compression %||% 0.25, 0), 0.9)
-  kf <- pmax(r_e^(-sc), 1 - cmax)                   # compression of the accelerated part
+  # time-cost law: shortening to a share c of the duration multiplies the cost
+  # of that part by c^(-1/s) (half the time: x4 at s = 0.5, x2 only when
+  # linear, s = 1). It takes r = c^(-(1+s)/s) times the people, so r people
+  # give a duration share r^(-s/(1+s)).
+  ex <- sc / (1 + sc)
+  kf <- pmax(r_e^(-ex), 1 - cmax)                   # compression of the accelerated part
   acc <- r_e > 1 + 1e-9
   # duration once extra people are there from the start (no wait for mobilisation)
   d_fast <- done + ifelse(acc, pmax(rest * kf, pmin(rest, 0.25)), rest)
@@ -119,7 +124,7 @@ schedule <- function(enabler, cfg, resources = NULL, dep = NULL, light = FALSE) 
   d2 <- ifelse(acc, pmax(rem * kf, pmin(rem, 0.25)), 0)
   d <- done + pre + d2
   # the rate actually used: compression floored by max_compression needs fewer people
-  r_eff <- ifelse(sc > 0 & d2 > 1e-9 & rest - pre > 1e-9, pmin(r_e, (d2 / (rest - pre))^(-1 / pmax(sc, 1e-9))), 1)
+  r_eff <- ifelse(sc > 0 & d2 > 1e-9 & rest - pre > 1e-9, pmin(r_e, (d2 / (rest - pre))^(-1 / pmax(ex, 1e-9))), 1)
   r_e <- ifelse(r_e > 1 + 1e-9, pmax(1, r_eff), r_e)
   if (light) return(list(id = enabler$id, start = s, end = s + d))   # solver: dates only
   data.frame(id = enabler$id, start = s, start_plan = s_plan, shift = s_plan - s,
@@ -587,7 +592,7 @@ process_figures <- function(data, model, pid) {
 #'    prerequisites are live (not before the valuation date): this costs
 #'    nothing extra;
 #' 2. if that is not enough, its enablers are shortened with more resources,
-#'    all by the same share of their plan duration (duration = plan x r^-s),
+#'    all by the same share of their plan duration (duration = plan x r^(-s/(1+s)), see schedule()),
 #'    the least that meets the deadline. Each enabler can be shortened down
 #'    to r_max resources or one quarter; rigid ones (scalability 0) not at all.
 #' Dependents follow their prerequisites (schedule_starts()), so shortening
@@ -617,10 +622,11 @@ solve_target <- function(data, graph, cfg, target = NA_real_,
   rest <- plan$end_plan - pmax(plan$start_plan, now)                 # what is left to build
   floor_k <- ifelse(rest > 0, pmin(rest, 0.25) / pmax(rest, 1e-9), 1)
   cmax <- min(max(cfg$max_compression %||% 0.25, 0), 0.9)
-  k_min <- ifelse(sc > 0 & !frozen, pmax(r_max^(-sc), 1 - cmax, floor_k), 1)   # the shortest each can be
+  ex <- sc / (1 + sc)                                                # time-cost law, see schedule()
+  k_min <- ifelse(sc > 0 & !frozen, pmax(r_max^(-ex), 1 - cmax, floor_k), 1)   # the shortest each can be
   k_req <- rep(1, n); asap <- rep(FALSE, n)
   res_of <- function(k) {
-    r <- stats::setNames(ifelse(k < 1 - 1e-9 & sc > 0, k^(-1 / pmax(sc, 1e-9)), 1), ids)
+    r <- stats::setNames(ifelse(k < 1 - 1e-9 & sc > 0, k^(-1 / pmax(ex, 1e-9)), 1), ids)
     r
   }
   sched_of <- function(k, a) { r <- res_of(k); attr(r, "asap") <- ids[a]; schedule(e, cfg1, r, dep, light = TRUE) }
@@ -677,8 +683,8 @@ solve_target <- function(data, graph, cfg, target = NA_real_,
       if (frozen[i]) "history (already live)"
       else if (!movable[i] && sch$start[i] <= plan$start_plan[i] + 1e-9 && i == path[1]) sprintf("already under way (started before %s)", q_start(now))
       else if (sc[i] == 0) "rigid (scalability 0): more resources would not shorten it"
-      else if (floor_k[i] >= k_min[i] - 1e-9 && floor_k[i] > r_max^(-sc[i])) "already as short as it can be (one quarter)"
-      else if (1 - cmax > r_max^(-sc[i]) + 1e-9) sprintf("at the compression limit (%.0f%% shorter than plan)", 100 * cmax)
+      else if (floor_k[i] >= k_min[i] - 1e-9 && floor_k[i] > r_max^(-ex[i])) "already as short as it can be (one quarter)"
+      else if (1 - cmax > r_max^(-ex[i]) + 1e-9) sprintf("at the compression limit (%.0f%% shorter than plan)", 100 * cmax)
       else sprintf("at the resource limit (x%.0f)", r_max)
     }, "")
     first <- path[1]
