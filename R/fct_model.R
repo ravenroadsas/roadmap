@@ -80,7 +80,7 @@ prepare_data <- function(tables) {
 #' @param dep enabler_dependency table (NULL: starts as planned).
 #' @param resources optional named vector of per-enabler resource
 #'   multipliers (from solve_target()); overrides `resource_multiplier`.
-schedule <- function(enabler, cfg, resources = NULL, dep = NULL) {
+schedule <- function(enabler, cfg, resources = NULL, dep = NULL, light = FALSE) {
   s_plan <- q_to_time(enabler$start_q)
   f_plan <- q_to_time(enabler$end_q, end = TRUE)
   d_plan <- pmax(f_plan - s_plan, 0.25)
@@ -106,6 +106,7 @@ schedule <- function(enabler, cfg, resources = NULL, dep = NULL) {
   d <- done + d2
   s <- schedule_starts(enabler$id, s_plan, f_plan, d, dep, attr(resources, "asap"),
                        now = now, frozen = frozen)
+  if (light) return(list(id = enabler$id, start = s, end = s + d))   # solver: dates only
   data.frame(id = enabler$id, start = s, start_plan = s_plan, shift = s_plan - s,
              split = s + done,                      # plan intensity before, x resources after
              end_plan = f_plan, end = s + d,
@@ -127,38 +128,46 @@ schedule_starts <- function(ids, s_plan, f_plan, d, dep, asap = NULL, now, froze
   asap <- ids %in% asap
   dep <- if (is.null(dep)) NULL else dep[dep$enabler_id %in% ids & dep$requires_id %in% ids, ]
   if ((is.null(dep) || !nrow(dep)) && !any(asap)) return(s)
-  pre <- if (is.null(dep)) rep(list(integer(0)), length(ids)) else
-    lapply(ids, function(i) match(dep$requires_id[dep$enabler_id == i], ids))
+  n <- length(ids)
+  pre <- if (is.null(dep) || !nrow(dep)) rep(list(integer(0)), n) else
+    unname(split(match(dep$requires_id, ids), factor(dep$enabler_id, levels = ids)))
+  ord <- topo_order(pre)
   # live: when an enabler and everything it needs are done (an enabler that
   # finishes before its prerequisites does not let its dependents start)
-  live_of <- function(f) {
-    for (pass in seq_along(ids)) {
-      l <- vapply(seq_along(ids), function(i) max(f[i], f[pre[[i]]]), 0)
-      if (all(abs(l - f) < 1e-12)) break
-      f <- l
-    }
-    f
-  }
-  f_plan <- live_of(f_plan)
-  pe_plan <- vapply(pre, function(p) if (length(p)) max(f_plan[p]) else NA_real_, 0)
-  movable <- which(!frozen & s_plan >= now - 1e-9)
-  for (pass in seq_len(length(ids) + 1)) {
-    f <- live_of(s + d)
-    changed <- FALSE
-    for (i in movable) {
-      p <- pre[[i]]
+  live_plan <- f_plan
+  for (i in ord) if (length(pre[[i]])) live_plan[i] <- max(f_plan[i], live_plan[pre[[i]]])
+  movable <- !frozen & s_plan >= now - 1e-9
+  live <- numeric(n)
+  for (i in ord) {                                    # prerequisites first: one pass
+    p <- pre[[i]]
+    if (movable[i]) {
       cand <- s_plan[i]
       if (length(p)) {
-        pe <- max(f[p])
-        cand <- s_plan[i] - max(0, pe_plan[i] - pe)
+        pe <- max(live[p])
+        cand <- s_plan[i] - max(0, max(live_plan[p]) - pe)   # keep the plan gap
       }
       if (asap[i]) cand <- min(cand, if (length(p)) pe else now)
-      cand <- max(cand, now)
-      if (abs(cand - s[i]) > 1e-9) { s[i] <- cand; changed <- TRUE }
+      s[i] <- max(cand, now)
     }
-    if (!changed) break
+    live[i] <- if (length(p)) max(s[i] + d[i], live[p]) else s[i] + d[i]
   }
   s
+}
+
+#' Order nodes so that each comes after all its prerequisites (Kahn)
+#' @param pre list: for each node, the indices of its prerequisites.
+topo_order <- function(pre) {
+  n <- length(pre)
+  indeg <- lengths(pre)
+  nxt <- vector("list", n)
+  for (i in seq_len(n)) for (p in pre[[i]]) nxt[[p]] <- c(nxt[[p]], i)
+  out <- integer(0); q <- which(indeg == 0)
+  while (length(q)) {
+    i <- q[1]; q <- q[-1]; out <- c(out, i)
+    for (j in nxt[[i]]) { indeg[j] <- indeg[j] - 1; if (indeg[j] == 0) q <- c(q, j) }
+  }
+  if (length(out) < n) out <- c(out, setdiff(seq_len(n), out))   # cycles: keep the rest in input order
+  out
 }
 
 #' Yearly cost of each enabler, split by type (before scope)
@@ -579,7 +588,7 @@ solve_target <- function(data, graph, cfg, target = NA_real_,
     r <- stats::setNames(ifelse(k < 1 - 1e-9 & sc > 0, k^(-1 / pmax(sc, 1e-9)), 1), ids)
     r
   }
-  sched_of <- function(k, a) { r <- res_of(k); attr(r, "asap") <- ids[a]; schedule(e, cfg1, r, dep) }
+  sched_of <- function(k, a) { r <- res_of(k); attr(r, "asap") <- ids[a]; schedule(e, cfg1, r, dep, light = TRUE) }
   ins <- milestones_in_scope(data, effective_targets(data, targets, processes))
   r <- data$milestone[ins[data$milestone$id], ]
   deadline <- if (scope == "due") due_to_time(r$due) else rep(target, nrow(r))
@@ -599,7 +608,7 @@ solve_target <- function(data, graph, cfg, target = NA_real_,
       ok <- function(v) { kk <- k; kk[i] <- v; ready_of(sched_of(kk, a), j) <= goal + 1e-9 }
       if (ok(k0[i])) { k[i] <- k0[i]; next }
       lo <- k[i]; hi <- k0[i]
-      for (it in 1:20) { mid <- (lo + hi) / 2; if (ok(mid)) lo <- mid else hi <- mid }
+      for (it in 1:14) { mid <- (lo + hi) / 2; if (ok(mid)) lo <- mid else hi <- mid }
       k[i] <- lo
     }
     k
@@ -614,7 +623,7 @@ solve_target <- function(data, graph, cfg, target = NA_real_,
     if (ready_of(sched_of(k_req, a), j) <= goal + 1e-9) { asap <- a; if (goal <= D + 1e-9) next }
     else {                                                       # 2. the least extra resources
       lo <- 0; hi <- 1
-      for (it in 1:30) { mid <- (lo + hi) / 2; if (ready_of(sched_of(kk(mid), a), j) <= goal + 1e-9) lo <- mid else hi <- mid }
+      for (it in 1:22) { mid <- (lo + hi) / 2; if (ready_of(sched_of(kk(mid), a), j) <= goal + 1e-9) lo <- mid else hi <- mid }
       k_req <- relax(kk(lo), a, ch, j, goal, k_req); asap <- a
       if (goal <= D + 1e-9) next
     }
