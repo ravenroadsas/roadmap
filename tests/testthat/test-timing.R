@@ -118,3 +118,19 @@ test_that("an enabler that ends before its prerequisites does not let its depend
   expect_equal(s$end[s$id == "E2"], 2026.75)                   # E2 is done, but E1 only goes live in 2027.0
   expect_equal(s$start[s$id == "E5"], 2027)
 })
+
+test_that("acceleration curve: cost per quarter earlier, up to the first date out of reach", {
+  d <- tiny_data(); g <- build_graph(d)
+  cv <- acceleration_curve(d, g, tiny_cfg(), r_max = 5)
+  st <- cv$steps
+  expect_equal(st$k, seq(0, nrow(st) - 1))
+  expect_equal(st$extra[1], 0)
+  expect_equal(cumsum(st$marginal), st$extra, tolerance = 1e-9)
+  expect_true(all(st$ready[-1] <= st$target[-1] + 1e-9))       # every step meets its date
+  expect_false(is.null(cv$limit))                              # E1 is rigid: there is a limit
+  expect_gt(cv$limit$best, cv$limit$target)
+  one <- acceleration_curve(d, g, tiny_cfg(), processes = "P1", r_max = 5)
+  expect_lte(one$n_milestones, cv$n_milestones)                # follows the scope
+  p <- accel_payload(cv)
+  expect_equal(p$n, cv$n_milestones)
+})

@@ -556,8 +556,9 @@ process_figures <- function(data, model, pid) {
 #' @return list(resources (with attribute "asap": enablers started as soon as
 #'   possible), blockers (milestone_id, enabler_id, reason), missed
 #'   (milestone_id, ready, deadline), feasible, target, scope).
+#' @param processes optional processes in scope (others stay at today's level).
 solve_target <- function(data, graph, cfg, target = NA_real_,
-                         scope = c("due", "date"), r_max = 5, targets = NULL) {
+                         scope = c("due", "date"), r_max = 5, targets = NULL, processes = NULL) {
   scope <- match.arg(scope)
   e <- data$enabler
   dep <- data$enabler_dependency
@@ -579,7 +580,7 @@ solve_target <- function(data, graph, cfg, target = NA_real_,
     r
   }
   sched_of <- function(k, a) { r <- res_of(k); attr(r, "asap") <- ids[a]; schedule(e, cfg1, r, dep) }
-  ins <- milestones_in_scope(data, effective_targets(data, targets))
+  ins <- milestones_in_scope(data, effective_targets(data, targets, processes))
   r <- data$milestone[ins[data$milestone$id], ]
   deadline <- if (scope == "due") due_to_time(r$due) else rep(target, nrow(r))
   # an enabler is only really live once its prerequisites are: count them in,

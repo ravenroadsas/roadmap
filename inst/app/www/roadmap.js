@@ -1,4 +1,4 @@
-/* Roadmap canvas v3: chronogram, value chain and delivery.
+/* Roadmap canvas v3: chronogram, value chain, delivery and acceleration.
    Investment builds enablers; enablers and the process's target maturity
    make milestones possible; milestones move metrics up their impact curve;
    metrics create value. Runs in the browser: R sends a payload
@@ -214,10 +214,48 @@ function renderDelivery(){
     head('By year','')+`<table class="tt d-tbl"><thead>${th}</thead><tbody>${tr}${tot}</tbody></table></div>`;
   q('.rm-legend').innerHTML='<span>Enablers by scenario go-live year, milestones by the year they are ready (enablers needed by the milestones shown; follows the scope and search) · maturity from the start level through history and the scenario targets · greyed years are before today</span>'}
 
+/* ---------- acceleration ---------- */
+// cost of bringing the delivery of everything in scope forward, one quarter at a time
+// (curve from R: acceleration_curve(); computed on demand, message "roadmap-accel")
+function renderAccel(){
+  const box=q('.rm-viz'),A=S.acc,W=Math.max(720,box.parentElement.clientWidth);
+  if(!A){box.innerHTML='<p class="hint">Calculating the cost of each quarter of acceleration…</p>';q('.rm-legend').innerHTML='';return}
+  if(A.plan==null||!A.steps.length){box.innerHTML='<p class="hint">No milestone in scope.</p>';q('.rm-legend').innerHTML='';return}
+  const st=A.steps,lim=A.limit,K=lim?lim.k:st[st.length-1].k,n=K+1,L=56,Rm=24,H=300,T=26,B=46,cw=(W-L-Rm)/n;
+  const cx=k=>L+cw*(K-k+.5),mx=Math.max(.1,...st.map(s=>s.marginal))*1.18;
+  const nice=v=>{const p=Math.pow(10,Math.floor(Math.log10(v))),m=v/p;return(m<=1?1:m<=2?2:m<=5?5:10)*p};
+  const step=nice(mx/4),top=Math.ceil(mx/step)*step,sy=v=>T+(1-v/top)*(H-T-B);
+  const dg=step<1?1:0;let o='';
+  for(let v=0;v<=top+1e-9;v+=step)o+=`<line class="ch-grid" x1="${L}" x2="${W-Rm}" y1="${sy(v)}" y2="${sy(v)}"/><text class="c-axis" x="${L-8}" y="${sy(v)+3.5}" text-anchor="end">${fmtM(v,dg)}</text>`;
+  for(let k=0;k<=K;k++){const t=k===0?qlab(A.plan):qlab(st[k]?st[k].target:lim.target);
+    o+=`<text class="c-axis${k===0?' a-plan':''}" x="${cx(k)}" y="${H-B+18}" text-anchor="middle">${k===0?'Planned date':k+' qtr'+(k>1?'s':'')+' earlier'}</text><text class="c-axis" x="${cx(k)}" y="${H-B+32}" text-anchor="middle">${t}</text>`}
+  if(lim){const x0=L+cw*(K-lim.k),y0=T-14;
+    o+=`<g data-tip="${esc(`<b>${lim.k} quarter${lim.k>1?'s':''} earlier (${qlab(lim.target)}): out of reach</b><br>best possible: ${qlab(lim.best)}, even at ×${A.r_max} resources<br>limited by: ${lim.blockers.map(esc).join(', ')}`)}">`+
+      `<rect class="a-out" x="${x0+2}" y="${y0}" width="${cw-4}" height="${H-B-y0}"/><text class="a-out-t" x="${x0+cw/2}" y="${T+8}" text-anchor="middle">out of reach</text>`+
+      `<text class="a-out-s" x="${x0+cw/2}" y="${T+22}" text-anchor="middle">best ${qlab(lim.best)}</text></g>`}
+  o+=`<polyline class="a-line" points="${st.map(s=>cx(s.k)+','+sy(s.marginal)).join(' ')}"/>`;
+  const tipOf=s=>s.k===0?`<b>Planned delivery: ${qlab(A.plan)}</b><br>${A.n} milestone${A.n>1?'s':''} in scope, plan resources`:
+    `<b>${s.k} quarter${s.k>1?'s':''} earlier: all ${A.n} milestones by ${qlab(s.target)}</b><br>this quarter: ${fmtM(s.marginal,2)}<br>total additional investment: ${fmtM(s.extra,2)}<br>opex starting earlier: ${fmtM(s.opex,2)}<br>NPV change: ${s.npv>=0?'+':''}${fmtM(s.npv,2)}<br>${s.moved} enabler${s.moved===1?'':'s'} start earlier · ${s.sped} with more resources`;
+  st.forEach(s=>{o+=`<g data-tip="${esc(tipOf(s))}"><rect x="${cx(s.k)-cw/2}" y="${T}" width="${cw}" height="${H-B-T}" fill="transparent"/><circle class="a-pt${s.k===0?' plan':''}" cx="${cx(s.k)}" cy="${sy(s.marginal)}" r="${s.k===K&&!lim?6:4.5}"/></g>`});
+  const lbl=(s,anchor)=>`<text class="a-lbl" x="${cx(s.k)+(anchor==='start'?9:-9)}" y="${sy(s.marginal)-9}" text-anchor="${anchor}">${fmtM(s.marginal,s.marginal<10?1:0)}</text>`;
+  const last=st[st.length-1];if(last.k>0)o+=lbl(last,'start');if(st.length>2)o+=lbl(st[1],'end');
+  // reading guide, as on the slide: cheap first quarters, steep once blockers bind
+  const cheap=st.filter(s=>s.k>0&&s.marginal<=.35*Math.max(...st.map(x=>x.marginal)));
+  if(cheap.length&&cheap.length<st.length-1){const r=cheap[0];o+=`<text class="a-note" x="${cx(r.k)}" y="${sy(r.marginal)-30}" text-anchor="middle">early quarters: low cost, mostly sequencing</text>`}
+  if(st.length>2&&last.marginal>1.8*st[1].marginal){const y=sy(last.marginal);
+    o+=`<text class="a-note b" x="${cx(last.k)+9}" y="${y-30>T?y-28:y+22}">blockers bind: cost rises steeply</text>`}
+  const tr=st.map(s=>`<tr${s.k===0?' class="d-past"':''}><td>${s.k===0?'Plan':s.k+' earlier'}</td><td>${qlab(s.k===0?A.plan:s.target)}</td><td class="r">${s.k?fmtM(s.marginal,2):'–'}</td><td class="r">${s.k?fmtM(s.extra,2):'–'}</td><td class="r">${s.k?fmtM(s.opex,2):'–'}</td><td class="r${s.npv<0?' neg':''}">${s.k?(s.npv>=0?'+':'')+fmtM(s.npv,2):'–'}</td><td class="r">${s.k?s.moved:'–'}</td><td class="r">${s.k?s.sped:'–'}</td></tr>`).join('')+
+    (lim?`<tr class="a-out-r"><td>${lim.k} earlier</td><td>${qlab(lim.target)}</td><td colspan="6">out of reach: best ${qlab(lim.best)} at ×${A.r_max} · limited by ${lim.blockers.map(esc).join(', ')}</td></tr>`:'');
+  box.innerHTML=`<div class="dlv">`+
+    `<div class="d-h"><span>Additional investment to accelerate one more quarter</span><span class="hint">all ${A.n} milestones in scope · planned delivery ${qlab(A.plan)} · resources up to ×${A.r_max}</span></div>`+
+    `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Additional investment per quarter of acceleration">${o}</svg>`+
+    `<div class="d-h"><span>Quarter by quarter</span><span class="hint">enablers that start earlier / get more resources</span></div><table class="tt d-tbl"><thead><tr><th>Delivery</th><th>By</th><th class="r">This quarter</th><th class="r">Total extra</th><th class="r">Opex earlier</th><th class="r">NPV change</th><th class="r" title="enablers that start earlier">Earlier</th><th class="r" title="enablers with more resources">Resourced</th></tr></thead><tbody>${tr}</tbody></table></div>`;
+  q('.rm-legend').innerHTML='<span>For each quarter earlier, the cheapest way to have every milestone in scope ready by then: start enablers earlier first (free), then the least extra resources, up to the resource-multiplier maximum · investment = capex + people against the plan, before discounting · follows the scenario levers, maturity targets and the scope; the scenario\'s own acceleration setting is not applied</span>'}
+
 function render(){
   if(!S.p||!root())return;const H=highlight();
   root().querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===S.view));
-  ({chrono:renderChrono,chain:renderChain,delivery:renderDelivery}[S.view]||renderChrono)(H)}
+  ({chrono:renderChrono,chain:renderChain,delivery:renderDelivery,accel:renderAccel}[S.view]||renderChrono)(H)}
 
 function setSel(sel){
   S.sel=sel;render();
@@ -233,8 +271,12 @@ document.addEventListener('click',ev=>{
   const t=ev.target.closest('[data-sel],[data-view],.rm-clear');
   if(!t){if(ev.target.closest('.rm-viz svg')&&S.sel)setSel(null);return}
   if(t.dataset.sel){const[type,id]=t.dataset.sel.split(':');setSel(S.sel&&S.sel.type===type&&S.sel.id===id?null:{type,id});return}
-  if(t.dataset.view){S.view=t.dataset.view;render();return}
+  if(t.dataset.view){S.view=t.dataset.view;render();
+    if(window.Shiny&&S.p)Shiny.setInputValue(S.p.ns+'view',S.view);return}
   if(t.classList.contains('rm-clear'))setSel(null)});
+
+if(window.Shiny)Shiny.addCustomMessageHandler('roadmap-accel',msg=>{
+  S.acc=typeof msg==='string'?JSON.parse(msg):msg;if(S.view==='accel')render()});
 
 let tip;document.addEventListener('mousemove',ev=>{
   if(!tip){tip=document.createElement('div');tip.id='tip';tip.hidden=true;document.body.appendChild(tip)}

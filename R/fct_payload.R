@@ -86,3 +86,12 @@ viz_payload <- function(data, model, query = "", ns_prefix = "") {
 }
 
 `%||%` <- function(a, b) if (is.null(a)) b else a
+
+#' Acceleration curve for the browser (inst/app/www/roadmap.js)
+accel_payload <- function(cv) {
+  st <- cv$steps
+  list(plan = if (is.na(cv$plan)) NULL else cv$plan, r_max = cv$r_max, n = cv$n_milestones,
+       steps = if (nrow(st)) st else list(),
+       limit = if (is.null(cv$limit)) NULL else
+         list(k = cv$limit$k, target = cv$limit$target, best = cv$limit$best, blockers = as.list(cv$limit$blockers)))
+}

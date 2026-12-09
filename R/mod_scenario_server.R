@@ -44,6 +44,7 @@ mod_scenario_server <- function(id, data, graph, cfg_table, apply = NULL) {
                    targets = targets())
     })
     scenario <- reactive(list(cfg = cfg(), base = base, targets = targets(),
+                              r_max = max(cfg_table$max[cfg_table$key == "resource_multiplier"], 1),
                               resources = if (is.null(solved())) NULL else solved()$resources))
     model <- reactive(run_model(data, graph, scenario()$cfg, base, scenario()$resources, targets()))
     base_model <- reactive(run_model(data, graph, utils::modifyList(base, list(since = cfg()$since)), base))
