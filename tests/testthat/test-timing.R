@@ -70,13 +70,19 @@ test_that("nothing starts before the valuation date, and starts never move later
 
 test_that("target date: an enabler that has not started yet is started earlier before adding resources", {
   d <- tiny_data(); g <- build_graph(d)
-  sol <- solve_target(d, g, tiny_cfg(), target = 2027.75, scope = "date")   # S4 needs E4 (2027Q1-Q4)
+  sol <- solve_target(d, g, tiny_cfg(free_moves = TRUE), target = 2027.75, scope = "date")   # S4 needs E4 (2027Q1-Q4)
   expect_true(sol$feasible)
   expect_true("E4" %in% attr(sol$resources, "asap"))
   expect_equal(sol$resources[["E4"]], 1)                      # moving it is enough: no extra resources
   m <- run_model(d, g, tiny_cfg(), resources = sol$resources)
   expect_true(all(m$ready[names(m$in_scope)[m$in_scope]] <= 2027.75 + 1e-9))
   expect_equal(portfolio(m)$total_cost, portfolio(run_model(d, g, tiny_cfg()))$total_cost)
+  # by default the plan's start dates reflect capacity: E4 is shortened, at a cost, instead of moved
+  sol <- solve_target(d, g, tiny_cfg(), target = 2027.75, scope = "date")
+  expect_false("E4" %in% attr(sol$resources, "asap"))
+  expect_gt(sol$resources[["E4"]], 1)
+  m <- run_model(d, g, tiny_cfg(), resources = sol$resources)
+  expect_gt(portfolio(m)$total_cost, portfolio(run_model(d, g, tiny_cfg()))$total_cost)
 })
 
 test_that("target date out of reach: the missed milestones and their critical path", {

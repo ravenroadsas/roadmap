@@ -588,9 +588,11 @@ process_figures <- function(data, model, pid) {
 #' Milestones in scope follow the maturity `targets` (base targets when NULL).
 #'
 #' For each milestone that would be late, earliest deadline first:
-#' 1. its enablers that have not started yet start as soon as their
-#'    prerequisites are live (not before the valuation date): this costs
-#'    nothing extra;
+#' 1. only with `free_moves` (config, default off): its enablers that have
+#'    not started yet start as soon as their prerequisites are live (not
+#'    before the valuation date), at no extra cost. Off, the plan's start
+#'    dates are taken to reflect capacity: enablers only start earlier when
+#'    their prerequisites finish earlier (schedule_starts());
 #' 2. if that is not enough, its enablers are shortened with more resources,
 #'    all by the same share of their plan duration (duration = plan x r^(-s/(1+s)), see schedule()),
 #'    the least that meets the deadline. Each enabler can be shortened down
@@ -623,6 +625,7 @@ solve_target <- function(data, graph, cfg, target = NA_real_,
   floor_k <- ifelse(rest > 0, pmin(rest, 0.25) / pmax(rest, 1e-9), 1)
   cmax <- min(max(cfg$max_compression %||% 0.25, 0), 0.9)
   ex <- sc / (1 + sc)                                                # time-cost law, see schedule()
+  free_moves <- isTRUE(as.logical(cfg$free_moves %||% FALSE))       # close plan gaps at no cost?
   k_min <- ifelse(sc > 0 & !frozen, pmax(r_max^(-ex), 1 - cmax, floor_k), 1)   # the shortest each can be
   k_req <- rep(1, n); asap <- rep(FALSE, n)
   res_of <- function(k) {
@@ -657,7 +660,7 @@ solve_target <- function(data, graph, cfg, target = NA_real_,
   for (j in order(deadline)) {
     D <- deadline[j]; ch <- chain[[j]]
     if (!length(ch) || ready_of(sched_of(k_req, asap), j) <= D + 1e-9) next
-    a <- asap; a[ch] <- a[ch] | movable[ch]                       # 1. start as soon as possible
+    a <- asap; if (free_moves) a[ch] <- a[ch] | movable[ch]       # 1. start as soon as possible (if allowed)
     kk <- function(x) { k <- k_req; k[ch] <- pmin(k[ch], pmax(k_min[ch], x)); k }
     best <- ready_of(sched_of(kk(0), a), j)
     goal <- if (best <= D + 1e-9) D else best                    # the date, or the best it can do

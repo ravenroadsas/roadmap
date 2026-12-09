@@ -87,5 +87,6 @@ acceleration_curve <- function(data, graph, cfg, base = cfg, targets = NULL, pro
       moved = sum(s$shift > 1e-6 & m$scope_factor[s$id] > 0), sped = sum(s$resources > 1 + 1e-9 & m$scope_factor[s$id] > 0))
   }
   list(plan = d0, steps = do.call(rbind, steps), limit = limit, r_max = r_max, n_milestones = length(ids),
-       max_compression = cfg$max_compression %||% 0.25, mobilisation_years = cfg$mobilisation_years %||% 0.25)
+       max_compression = cfg$max_compression %||% 0.25, mobilisation_years = cfg$mobilisation_years %||% 0.25,
+       free_moves = isTRUE(as.logical(cfg$free_moves %||% FALSE)))
 }
