@@ -9,7 +9,7 @@ mod_frontier_ui <- function(id) {
         tags$div(class = "pane-h", tags$span("Investment vs"),
                  tags$div(class = "fr-axis", shiny::radioButtons(ns("axis"), NULL, inline = TRUE,
                    choices = c("NPV" = "npv", "ROI" = "roi"), selected = "npv")),
-                 tags$span(class = "hint", "squares = combinations evaluated (darker = more) \u00b7 line = efficient frontier \u00b7 click a point")),
+                 tags$span(class = "hint", "squares = combinations evaluated (darker = more; grey = found by the frontier search) \u00b7 line = efficient frontier \u00b7 click a point")),
         shiny::uiOutput(ns("chart"))),
       tags$aside(class = "fr-side", shiny::uiOutput(ns("pick_ui")))),
     shiny::uiOutput(ns("table")))

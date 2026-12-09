@@ -331,13 +331,20 @@ frontier_chart <- function(fr, scen_row = NA, pick = NA, y = c("npv", "roi"), W 
          sprintf('<text class="ch-ax ttl" x="%d" y="%d" text-anchor="end">Investment to horizon, $M</text>', W - R, H - 4),
          sprintf('<text class="ch-ax ttl" x="%d" y="%d" text-anchor="start">%s</text>', L - 40, 10,
                  if (y == "roi") paste0("ROI, %", if (clipped) " (top clipped)" else "") else "NPV, $M"))
-  # density: one square per occupied cell
-  cx <- floor((sx(pts$investment[cloud]) - L) / 6); cy <- floor((sy(yv[cloud]) - T) / 6)
-  cell <- table(paste(cx, cy))
-  xy <- do.call(rbind, strsplit(names(cell), " "))
-  a <- pmin(1, 0.25 + 0.75 * log1p(as.vector(cell)) / log1p(max(cell)))
-  o <- c(o, sprintf('<rect class="fr-cell" x="%d" y="%d" width="5" height="5" fill-opacity="%.2f"/>',
-                    L + 6 * as.integer(xy[, 1]), T + 6 * as.integer(xy[, 2]), a))
+  # density: one square per occupied cell. The representative sample (or every
+  # combination) in blue; behind it, in grey, the combinations found by the
+  # frontier search, which fill the space between the sample and the frontier.
+  layer <- function(rows, cls, lo, hi) {
+    if (!any(rows)) return(character(0))
+    cx <- floor((sx(pts$investment[rows]) - L) / 6); cy <- floor((sy(yv[rows]) - T) / 6)
+    cell <- table(paste(cx, cy))
+    xy <- do.call(rbind, strsplit(names(cell), " "))
+    a <- pmin(1, lo + hi * log1p(as.vector(cell)) / log1p(max(cell)))
+    sprintf('<rect class="%s" x="%d" y="%d" width="5" height="5" fill-opacity="%.2f"/>',
+            cls, L + 6 * as.integer(xy[, 1]), T + 6 * as.integer(xy[, 2]), a)
+  }
+  src <- if (is.null(pts$src)) rep("all", nrow(pts)) else pts$src
+  o <- c(o, layer(ok & src %in% c("search", "anchor"), "fr-cell srch", 0.35, 0.45), layer(cloud, "fr-cell", 0.25, 0.75))
   f <- pts[front, ]
   fy <- yv[front]
   o <- c(o, sprintf('<path class="fr-line" d="%s"/>', paste0(ifelse(seq_len(nrow(f)) == 1, "M", "L"),

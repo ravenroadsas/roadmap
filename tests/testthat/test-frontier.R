@@ -89,3 +89,11 @@ test_that("reference portfolios all at M3, M4 and M5 are always on the chart", {
   h <- as.character(frontier_chart(fr, fr$base))
   for (k in names(fr$refs)) expect_match(h, k, fixed = TRUE)
 })
+
+test_that("the chart draws the frontier search as its own layer, only when sampled", {
+  d <- tiny_data(); g <- build_graph(d)
+  ex <- frontier_enumerate(d, g, tiny_cfg())
+  sm <- frontier_enumerate(d, g, tiny_cfg(), max_combos = 5, n_sample = 3)
+  expect_false(grepl("fr-cell srch", as.character(frontier_chart(ex, ex$base)), fixed = TRUE))
+  expect_true(grepl("fr-cell srch", as.character(frontier_chart(sm, sm$base)), fixed = TRUE))
+})

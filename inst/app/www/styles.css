@@ -264,7 +264,7 @@ code{font-family:var(--mono);font-size:11.5px;background:none;color:var(--ink2);
 /* frontier */
 .fr-root .lede{max-width:900px}
 .fr-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:36px;align-items:start}
-.fr-cell{fill:var(--accent)}
+.fr-cell{fill:var(--accent)} .fr-cell.srch{fill:var(--faint)}
 .fr-line{fill:none;stroke:var(--ink);stroke-width:1.6}
 .fr-pt{fill:var(--panel);stroke:var(--ink);stroke-width:1.6;cursor:pointer} .fr-pt:hover{fill:var(--sel)}
 .fr-pt.best{fill:var(--value);stroke:var(--value)} .fr-pt.sel{stroke:var(--accent);stroke-width:3}
