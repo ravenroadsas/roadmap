@@ -430,6 +430,7 @@ portfolio <- function(model) {
   list(
     years = model$years, value = unname(value), cost = unname(cost),
     net = unname(net), cum_net = unname(cum),
+    cum_disc = unname(cumsum(net * model$discount)),     # ends at the NPV
     npv = sum(net * model$discount),
     total_value = sum(value), total_cost = sum(cost),
     roi = if (sum(cost) > 0) (sum(value) - sum(cost)) / sum(cost) else NA_real_,

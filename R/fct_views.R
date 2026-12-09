@@ -45,11 +45,15 @@ nice_ticks <- function(a, b, n = 4) {
   seq(ceiling(a / st) * st, floor(b / st) * st, by = st)
 }
 
-#' Cumulative net value, scenario vs base, with annual value and cost
+#' Cumulative discounted net value (ends at the NPV), scenario vs base, with
+#' annual value and cost (nominal, as in the budget) and, dotted, the
+#' scenario's cumulative nominal net value for reference
 cash_chart <- function(p, b, W = 760, H = 260) {
   yrs <- p$years
   L <- 52; R <- 70; T <- 18; B <- 28
-  lo <- min(0, -p$cost, p$cum_net, b$cum_net); hi <- max(0, p$value, p$cum_net, b$cum_net)
+  cd <- if (is.null(p$cum_disc)) p$cum_net else p$cum_disc
+  bd <- if (is.null(b$cum_disc)) b$cum_net else b$cum_disc
+  lo <- min(0, -p$cost, p$cum_net, cd, bd); hi <- max(0, p$value, p$cum_net, cd, bd)
   if (hi - lo < 1e-9) hi <- lo + 10                         # nothing in scope: a flat zero line
   pad <- (hi - lo) * 0.06; lo <- lo - pad; hi <- hi + pad
   sx <- function(i) L + (i - 0.5) / length(yrs) * (W - L - R)
@@ -68,12 +72,15 @@ cash_chart <- function(p, b, W = 760, H = 260) {
   line <- function(v, cls) sprintf('<path class="%s" d="%s"/>', cls,
     paste0(ifelse(seq_along(v) == 1, "M", "L"), sprintf("%.1f,%.1f", sx(seq_along(v)), sy(v)), collapse = ""))
   n <- length(yrs)
-  o <- c(o, line(b$cum_net, "ch-base"), line(p$cum_net, "ch-line"),
+  near <- function(a, c) abs(a - c) < (hi - lo) * 0.05
+  o <- c(o, line(p$cum_net, "ch-nom"), line(bd, "ch-base"), line(cd, "ch-line"),
          sprintf('<circle class="ch-end" cx="%.1f" cy="%.1f" r="3.5"/><text class="ch-lab" x="%.1f" y="%.1f">%s</text>',
-                 sx(n), sy(p$cum_net[n]), sx(n) + 8, sy(p$cum_net[n]) + 4, fmt_musd(p$cum_net[n], 0)),
-         sprintf('<text class="ch-lab base" x="%.1f" y="%.1f">%s</text>', sx(n) + 8, sy(b$cum_net[n]) + 4,
-                 if (abs(b$cum_net[n] - p$cum_net[n]) > (hi - lo) * 0.05) fmt_musd(b$cum_net[n], 0) else ""))
-  htmltools::HTML(sprintf('<svg class="chart" viewBox="0 0 %d %d" role="img" aria-label="Cumulative net value">%s</svg>',
+                 sx(n), sy(cd[n]), sx(n) + 8, sy(cd[n]) + 4, fmt_musd(cd[n], 0)),
+         sprintf('<text class="ch-lab base" x="%.1f" y="%.1f">%s</text>', sx(n) + 8, sy(bd[n]) + 4,
+                 if (!near(bd[n], cd[n])) fmt_musd(bd[n], 0) else ""),
+         sprintf('<text class="ch-lab nom" x="%.1f" y="%.1f">%s</text>', sx(n) + 8, sy(p$cum_net[n]) + 4,
+                 if (!near(p$cum_net[n], cd[n]) && !near(p$cum_net[n], bd[n])) paste(fmt_musd(p$cum_net[n], 0), "nominal") else ""))
+  htmltools::HTML(sprintf('<svg class="chart" viewBox="0 0 %d %d" role="img" aria-label="Cumulative discounted net value">%s</svg>',
                           W, H, paste(o, collapse = "")))
 }
 

@@ -146,3 +146,10 @@ test_that("resources per year add up to the portfolio; the audit workbook rebuil
   x <- resources_by_concept(prepare_data(t), tiny_model(t = t))
   expect_equal(x$sme[x$id == "C2"], 3)
 })
+
+test_that("the cumulative discounted net value ends at the NPV", {
+  m <- tiny_model(discount_rate = 0.1)
+  p <- portfolio(m)
+  expect_equal(p$cum_disc[length(p$cum_disc)], p$npv)
+  expect_match(as.character(cash_chart(p, p)), fmt_musd(p$npv, 0), fixed = TRUE)
+})
