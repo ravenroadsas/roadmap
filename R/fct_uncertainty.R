@@ -1,11 +1,15 @@
 # Uncertainty of the NPV.
 #
+# Industry (exceedance) convention: P90 is the low case (90% chance of doing
+# better), P10 the high case. value_low is the metric's P90, value_high its P10.
+# The uncertainty of a portfolio is half its range, (P10 - P90) / 2.
+#
 # Where the range lives: on each metric, not on each process. A process mixes
 # kinds of value that are uncertain for different reasons (barrels recovered
 # depend on the reservoir and operations; hours freed depend on whether the
 # time is redeployed), so one range per process would give production and
 # people the same spread. The metric is the unit that is estimated, so it
-# carries the range: value_low and value_high, the P10 and P90 of its value as
+# carries the range: value_low and value_high, the P90 and P10 of its value as
 # a share of the estimate (value_musd is taken as the P50).
 #
 # Dependence: metrics of the same kind (metric_group, else name) are estimated
@@ -16,15 +20,15 @@
 #
 # Each range is a two-piece normal matched to its quantiles: X = 1 + z sl for
 # z < 0 and 1 + z sh for z > 0 (z standard normal), so the median is the
-# estimate and P10 / P90 are exactly the given ones; a skewed range moves the
+# estimate and P90 / P10 are exactly the given ones; a skewed range moves the
 # mean. The NPV's mean and
-# standard deviation follow analytically; its P10 / P90 are mean -/+ 1.28 sd
+# standard deviation follow analytically; its P90 / P10 are mean -/+ 1.28 sd
 # (normal approximation, checked against a simulation in the tests). Only cash
 # flows from the valuation year on are uncertain (history is known).
 
 Z90 <- stats::qnorm(0.9)
 
-#' Spread of a two-piece normal multiplier with median 1 and given P10 / P90
+#' Spread of a two-piece normal multiplier with median 1 and given P90 / P10
 #' @return list(shift = mean - 1, sd)
 split_normal <- function(low, high) {
   low <- ifelse(is.na(low), 1, pmin(low, 1)); high <- ifelse(is.na(high), 1, pmax(high, 1))
@@ -45,7 +49,7 @@ uncertainty_params <- function(metric, cfg) {
        cost_shift = c$shift, cost_sd = c$sd, rho = rho, any = any(v$sd > 0) || c$sd > 0)
 }
 
-#' Combine into the NPV's mean, sd, P10 and P90 (vectorised over portfolios)
+#' Combine into the NPV's mean, sd, P90 and P10 (vectorised over portfolios)
 #' @param npv point NPV; shift sum of pv x value shift; S portfolios x groups
 #'   matrix of sum of pv x value sd; cost_pv future discounted cost.
 npv_range <- function(npv, shift, S, cost_pv, up) {
@@ -53,12 +57,12 @@ npv_range <- function(npv, shift, S, cost_pv, up) {
   var_v <- (1 - up$rho) * rowSums(S^2) + up$rho * rowSums(S)^2
   sd <- sqrt(var_v + (cost_pv * up$cost_sd)^2)
   mean <- npv + shift - cost_pv * up$cost_shift
-  data.frame(npv_mean = mean, npv_sd = sd, npv_p10 = mean - Z90 * sd, npv_p90 = mean + Z90 * sd, risk = 2 * Z90 * sd)
+  data.frame(npv_mean = mean, npv_sd = sd, npv_p90 = mean - Z90 * sd, npv_p10 = mean + Z90 * sd, risk = Z90 * sd)
 }
 
 #' NPV range of a run_model() result
-#' @return one-row data frame npv_mean, npv_sd, npv_p10, npv_p90, risk; with
-#'   attribute "by_metric" (future pv, P10 and P90 of each metric's value).
+#' @return one-row data frame npv_mean, npv_sd, npv_p90, npv_p10, risk; with
+#'   attribute "by_metric" (future pv, P90 and P10 of each metric's value).
 model_uncertainty <- function(data, model) {
   up <- uncertainty_params(data$metric, model$cfg)
   fut <- model$discount * (model$years >= (model$valuation_year %||% model$start))

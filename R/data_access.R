@@ -132,8 +132,8 @@ INPUT_SPEC <- list(
     value_past_musd = list("num", FALSE, NA, "Annual value, $M, of the steps already taken (start level to current level); empty = same $ per point of the curve as value_musd"),
     value_driver = list("chr", FALSE, "none", "oil_price, fte_cost or none"),
     curve_id = list("chr", TRUE, NA, "Impact curve: % of the impact reached at each maturity level"),
-    value_low = list("num", FALSE, NA_real_, "Uncertainty: P10 of the metric's value as a share of the estimate (value_musd is the P50), e.g. 0.5; empty = no range"),
-    value_high = list("num", FALSE, NA_real_, "Uncertainty: P90 of the metric's value as a share of the estimate, e.g. 1.3; empty = no range"),
+    value_low = list("num", FALSE, NA_real_, "Uncertainty, low case: P90 of the metric's value (90% chance of more) as a share of the estimate (value_musd is the P50), e.g. 0.5; empty = no range"),
+    value_high = list("num", FALSE, NA_real_, "Uncertainty, high case: P10 of the metric's value (10% chance of more) as a share of the estimate, e.g. 1.3; empty = no range"),
     metric_group = list("chr", FALSE, NA_character_, "Metrics of the same kind across processes (e.g. Production recovered), summed in the Value view; empty = grouped by name")),
   metric_milestone = list(
     metric_id = list("chr", TRUE, NA, "Metric ID"),

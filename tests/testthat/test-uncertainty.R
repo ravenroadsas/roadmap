@@ -5,7 +5,7 @@ unc_tables <- function() {
 }
 ucfg <- function(...) tiny_cfg(valuation_year = 2026, discount_rate = 0.1, cost_low = 0.9, cost_high = 1.4, value_correlation = 0.3, ...)
 
-test_that("split normal: median 1, given P10 and P90, mean moves with the skew", {
+test_that("split normal: median 1, given P90 and P10, mean moves with the skew", {
   set.seed(1)
   u <- split_normal(0.5, 1.4)
   sl <- 0.5 / Z90; sh <- 0.4 / Z90
@@ -26,7 +26,7 @@ test_that("NPV range: no ranges, no spread; model and frontier agree; simulation
   m <- run_model(d, g, cfg, cfg)
   r <- model_uncertainty(d, m)
   expect_gt(r$npv_sd, 0)
-  expect_lt(r$npv_p10, portfolio(m)$npv); expect_gt(r$npv_p90, portfolio(m)$npv)
+  expect_lt(r$npv_p90, portfolio(m)$npv); expect_gt(r$npv_p10, portfolio(m)$npv)
   ev <- frontier_evaluator(d, g, cfg, cfg)
   e <- ev(matrix(c(4L, 3L), 1, dimnames = list(NULL, c("P1", "P2"))))
   expect_equal(e$npv_mean, r$npv_mean, tolerance = 1e-9)
@@ -45,16 +45,16 @@ test_that("NPV range: no ranges, no spread; model and frontier agree; simulation
   npv <- npv - cpv * sn(rnorm(N), 0.9, 1.4)
   expect_equal(mean(npv), r$npv_mean, tolerance = 0.01)
   expect_equal(sd(npv), r$npv_sd, tolerance = 0.03)
-  # the normal approximation of P10/P90: within 10% of the spread on two metrics (closer with many)
-  expect_lt(abs(quantile(npv, 0.1) - r$npv_p10) / r$risk, 0.1)
-  expect_lt(abs(quantile(npv, 0.9) - r$npv_p90) / r$risk, 0.1)
+  # the normal approximation of P90/P10: within 10% of the spread on two metrics (closer with many)
+  expect_lt(abs(quantile(npv, 0.1) - r$npv_p90) / (2 * r$risk), 0.1)
+  expect_lt(abs(quantile(npv, 0.9) - r$npv_p10) / (2 * r$risk), 0.1)
 })
 
 test_that("the frontier carries the range and a risk frontier", {
   d <- prepare_data(unc_tables()); g <- build_graph(d)
   fr <- frontier_enumerate(d, g, ucfg())
   expect_true(fr$uncertain)
-  expect_true(all(c("npv_mean", "npv_p10", "npv_p90", "risk") %in% names(fr$points)))
+  expect_true(all(c("npv_mean", "npv_p90", "npv_p10", "risk") %in% names(fr$points)))
   pts <- fr$points[fr$frontier_risk, ]
   expect_true(all(diff(pts$risk) >= 0) && all(diff(pts$npv_mean) > 0))
 })

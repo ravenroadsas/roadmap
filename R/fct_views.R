@@ -21,8 +21,8 @@ headline <- function(data, model, compare = NULL, note = NULL) {
     fig("Investment", fmt_musd(p$total_cost, 0), span, delta(p$total_cost, compare$total_cost, good_up = FALSE)),
     fig("Value", fmt_musd(p$total_value, 0), paste("realised", span), delta(p$total_value, compare$total_value)),
     fig("Net present value", fmt_musd(p$npv, 0), tagList(paste0(fmt_pct(model$cfg$discount_rate), " \u00b7 ", basis_label(model)),
-        if (isTRUE(attr(u, "any"))) tags$span(class = "fig-r", sprintf("P10 %s \u00b7 P90 %s \u00b7 expected %s",
-          fmt_musd(u$npv_p10, 0), fmt_musd(u$npv_p90, 0), fmt_musd(u$npv_mean, 0)))), delta(p$npv, compare$npv)),
+        if (isTRUE(attr(u, "any"))) tags$span(class = "fig-r", sprintf("P90 %s \u00b7 P10 %s \u00b7 expected %s",
+          fmt_musd(u$npv_p90, 0), fmt_musd(u$npv_p10, 0), fmt_musd(u$npv_mean, 0)))), delta(p$npv, compare$npv)),
     fig("All milestones ready", q_of(p$last_ready),
         if (n_late) tags$span(class = "neg", sprintf("%d late", n_late)) else if (is.na(p$last_ready)) "no milestone in scope" else "all on time",
         if (!is.null(compare) && !is.na(p$last_ready) && !is.na(compare$last_ready) && abs(p$last_ready - compare$last_ready) > 0.01)

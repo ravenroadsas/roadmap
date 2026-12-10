@@ -46,7 +46,7 @@ mod_frontier_server <- function(id, data, graph, scenario, apply, goto) {
     output$risk <- shiny::renderUI({
       f <- fr()
       if (!isTRUE(f$uncertain)) return(tags$p(class = "hint fr-nounc",
-        "No uncertainty in the input. Give metrics a range (value_low, value_high: P10 and P90 as a share of the estimate) and the config a cost range (cost_low, cost_high)."))
+        "No uncertainty in the input. Give metrics a range (value_low, value_high: P90 and P10 as a share of the estimate) and the config a cost range (cost_low, cost_high)."))
       frontier_chart(f, scen_row(), pick(), "npv_mean", W = 560, H = 440, x = "risk",
                      ylim = if (axis() == "npv") frontier_ylim(f))
     })
@@ -61,7 +61,7 @@ mod_frontier_server <- function(id, data, graph, scenario, apply, goto) {
         tags$div(class = "pane-h", tags$span(title)),
         facts(Investment = fmt_musd(pt$investment, 1), Value = paste(fmt_musd(pt$value, 1), "to horizon"),
               NPV = if (pt$npv >= 0) pos(fmt_musd(pt$npv, 1)) else neg(fmt_musd(pt$npv, 1)), ROI = fmt_pct(pt$roi),
-              `NPV range` = if (isTRUE(f$uncertain)) sprintf("P10 %s \u00b7 P90 %s", fmt_musd(pt$npv_p10, 1), fmt_musd(pt$npv_p90, 1)),
+              `NPV range` = if (isTRUE(f$uncertain)) sprintf("P90 %s \u00b7 P10 %s", fmt_musd(pt$npv_p90, 1), fmt_musd(pt$npv_p10, 1)),
               `Expected NPV` = if (isTRUE(f$uncertain)) sprintf("%s \u00b7 %.0f%% chance below zero", fmt_musd(pt$npv_mean, 1),
                                                                  100 * stats::pnorm(0, pt$npv_mean, max(pt$npv_sd, 1e-9))) ),
         tags$table(class = "tt fr-tg", tags$tbody(lapply(seq_len(nrow(p)), function(j) tags$tr(
@@ -84,12 +84,12 @@ mod_frontier_server <- function(id, data, graph, scenario, apply, goto) {
           "\u00b7 columns are processes (hover for the name) \u00b7 click a row"))),
         tags$table(class = "tt",
           tags$thead(tags$tr(tags$th("#"), tags$th(class = "r", "Investment"), tags$th(class = "r", "NPV"),
-                             if (unc) tags$th(class = "r", "P10\u2013P90"), tags$th(class = "r", "ROI"),
+                             if (unc) tags$th(class = "r", "P90\u2013P10"), tags$th(class = "r", "ROI"),
                              lapply(seq_len(nrow(p)), function(k) tags$th(class = "r", title = p$name[k], `data-tip` = htmltools::htmlEscape(p$name[k]), p$id[k])))),
           tags$tbody(lapply(seq_len(nrow(x)), function(j) tags$tr(
             class = paste("fr-row", if (x$idx[j] == pick()) "on"), `data-pick` = x$idx[j],
             tags$td(j), tags$td(class = "r", fmt_musd(x$investment[j], 1)), tags$td(class = "r", fmt_musd(x$npv[j], 1)),
-            if (unc) tags$td(class = "r hint", sprintf("%s \u2013 %s", fmt_musd(x$npv_p10[j], 0), fmt_musd(x$npv_p90[j], 0))),
+            if (unc) tags$td(class = "r hint", sprintf("%s \u2013 %s", fmt_musd(x$npv_p90[j], 0), fmt_musd(x$npv_p10[j], 0))),
             tags$td(class = "r", fmt_pct(x$roi[j])),
             lapply(seq_len(nrow(p)), function(k) tags$td(class = "r",
               tags$span(class = paste0("lv-chip l", tg[j, k], if (tg[j, k] == p$current_level[k]) " cur"), lvl(tg[j, k])))))))))

@@ -232,7 +232,7 @@ function renderValue(){
   const head=(t,h)=>`<div class="d-h"><span>${t}</span><span class="hint">${h}</span></div>`;
   const pn=id=>PR[id]?esc(PR[id].name):esc(id);
   const tipG=g=>`<b>${esc(g.name)}</b><br>${fmtM(g.tot)} to ${D.ys[D.ys.length-1]} · ${fmtM(g.run)} / yr at the horizon<br>`+
-    (D.unc?`P10 ${fmtM(g.lo)} · P90 ${fmtM(g.hi)}<br>`:'')+
+    (D.unc?`P90 ${fmtM(g.lo)} · P10 ${fmtM(g.hi)}<br>`:'')+
     g.ms.slice(0,10).map(m=>`${pn(m.k.process)}: ${fmtM(m.tot)}`).join('<br>')+(g.ms.length>10?`<br>… and ${g.ms.length-10} more`:'');
   // 1. ranked bars: value to the horizon per group
   const LW=Math.min(260,Math.max(150,W*.26)),RW=150,bh=14,rh=24,T=6,H1=T+rh*D.gs.length+4,mx=Math.max(...D.gs.map(g=>Math.max(g.tot,g.hi||0)),1e-9);
@@ -271,12 +271,12 @@ function renderValue(){
   const tot=`<tr class="d-tot"><td>Total</td><td class="r">${D.gs.reduce((a,g)=>a+g.ms.length,0)}</td><td class="r"></td><td class="r">${fmtM(D.run)}</td><td class="r">${fmtM(D.tot)}</td>${D.unc?'<td class="r hint" title="kinds are partly independent: the total range is narrower than the sum; see the NPV range in the headline">–</td>':''}<td class="r">${fmtM(D.pv)}</td><td class="r">100%</td></tr>`;
   const y1=ys[0],yN=ys[ys.length-1];
   box.innerHTML=`<div class="dlv val">`+
-    head(`Value generated ${y1}–${yN}, by kind of metric`,`${D.gs.length} kinds · ${fmtM(D.tot)} in total${D.unc?' · whiskers = P10–P90':''} · right: yearly run rate at the horizon`)+
+    head(`Value generated ${y1}–${yN}, by kind of metric`,`${D.gs.length} kinds · ${fmtM(D.tot)} in total${D.unc?' · whiskers = P90–P10':''} · right: yearly run rate at the horizon`)+
     `<svg width="${W}" height="${H1}" viewBox="0 0 ${W} ${H1}" role="img" aria-label="Value by kind of metric">${b1}</svg>`+
     head('Value per year',ser.length>5&&rest.length?'the five largest kinds, the others together':'')+`<div class="d-keys">${keys}</div>`+
     `<svg width="${W}" height="${H2}" viewBox="0 0 ${W} ${H2}" role="img" aria-label="Value per year by kind of metric">${b2}</svg>`+
     head('By kind of metric','click a kind to list its metrics, a metric for its detail')+
-    `<table class="tt d-tbl v-tbl"><thead><tr><th>Kind of metric / process · metric</th><th class="r">Metrics</th><th class="r">Processes</th><th class="r">Run rate / yr</th><th class="r">Value to ${yN}</th>${D.unc?'<th class="r" title="P10–P90 of the value to the horizon; metrics of the same kind move together">P10–P90</th>':''}<th class="r">Discounted</th><th class="r">Share</th></tr></thead><tbody>${rows}${tot}</tbody></table></div>`;
+    `<table class="tt d-tbl v-tbl"><thead><tr><th>Kind of metric / process · metric</th><th class="r">Metrics</th><th class="r">Processes</th><th class="r">Run rate / yr</th><th class="r">Value to ${yN}</th>${D.unc?'<th class="r" title="P90–P10 of the value to the horizon; metrics of the same kind move together">P90–P10</th>':''}<th class="r">Discounted</th><th class="r">Share</th></tr></thead><tbody>${rows}${tot}</tbody></table></div>`;
   q('.rm-legend').innerHTML=`<span>Value per year as in the cash flow ($M, not discounted; discounted to January ${p.valuation_year}) for the processes in scope · metrics with the same metric_group (or the same name) are summed · run rate = yearly value at the horizon, at the adoption reached</span>`}
 
 /* ---------- acceleration ---------- */
