@@ -38,7 +38,8 @@ mod_frontier_server <- function(id, data, graph, scenario, apply, goto) {
         fig("Base case", if (axis() == "roi") fmt_pct(pts$roi[f$base]) else fmt_musd(pts$npv[f$base], 0),
             sprintf("%s for %s \u00b7 %s", toupper(axis()), fmt_musd(pts$investment[f$base], 0),
                     if (f$base %in% front()) "on the frontier" else "below the frontier")),
-        tags$div(class = "fig-note", "Levers from the Scenario view \u00b7 plan resources \u00b7 horizon ", scenario()$cfg$horizon_end))
+        tags$div(class = "fig-note", "Levers from the Scenario view \u00b7 plan resources \u00b7 horizon ", scenario()$cfg$horizon_end,
+          if (!is.na(scenario()$cap %||% NA)) " \u00b7 no budget cap (the Scenario view's cap applies to its own targets only)"))
     })
     output$chart <- shiny::renderUI(frontier_chart(fr(), scen_row(), pick(), axis()))
 

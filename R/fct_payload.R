@@ -76,13 +76,23 @@ viz_payload <- function(data, model, query = "", ns_prefix = "") {
       id = mt$id, process = mt$process_id, name = mt$name, curve = mt$curve_id,
       measure = measure, now = now, reached = unname(model$metric_level[mt$id]),
       impact = round(unname(model$impact[mt$id]), 3), run = round(unname(model$run_rate[mt$id]), 2),
+      group = metric_groups(mt),
+      vals = I(lapply(mt$id, function(k) round(unname(model$value[k, ]), 3))),
+      pv = round(as.vector(model$value[mt$id, , drop = FALSE] %*% model$discount), 3),
       show = mt$id %in% shown_mt, stringsAsFactors = FALSE),
+    years = model$years, valuation_year = model$valuation_year,
     links = data.frame(enabler = data$milestone_enabler$enabler_id,
                        milestone = data$milestone_enabler$milestone_id,
                        weight = data$milestone_enabler$weight),
     mlinks = data.frame(metric = data$metric_milestone$metric_id,
                         milestone = data$metric_milestone$milestone_id)
   )
+}
+
+#' Group of each metric: metric_group when given, else its name
+metric_groups <- function(mt) {
+  g <- if (is.null(mt$metric_group)) rep(NA_character_, nrow(mt)) else trimws(as.character(mt$metric_group))
+  ifelse(is.na(g) | g == "", trimws(mt$name), g)
 }
 
 `%||%` <- function(a, b) if (is.null(a)) b else a

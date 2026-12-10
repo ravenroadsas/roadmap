@@ -161,7 +161,9 @@ detail_enabler <- function(data, model, id) {
                      if (sch$compression > 0.005) sprintf(" \u00b7 %s now (\u2212%.0f%%)", q_of(sch$end), sch$compression * 100)),
       Cost = sprintf("%s capex \u00b7 %s people \u00b7 %s opex", fmt_musd(cp[["capex"]]), fmt_musd(cp[["people"]]), fmt_musd(cp[["opex"]])),
       `People` = sprintf("%.1f internal \u00b7 %.1f SME \u00b7 %.1f partner FTE", e$fte_internal, e$fte_sme, e$fte_partner),
-      `Cost basis` = if (e$cost_basis == "per_process")
+      `Cost basis` = if (!is.na(e$process_exponent %||% NA))
+        sprintf("%s \u00b7 %d processes need it (base %d) \u00b7 \u00d7%.2f", exponent_label(e$process_exponent),
+                model$scope_n[[id]], model$scope_ref[[id]] %||% model$scope_N[[id]], f) else if (e$cost_basis == "per_process")
         sprintf("per process \u00b7 %d of %d need it \u00b7 \u00d7%.2f", model$scope_n[[id]], model$scope_N[[id]], f) else "fixed",
       Scalability = scalability_label(sch$scalability),
       `In scope` = if (f > 0) fmt_musd(sum(model$cost[id, ])) else neg("not needed at these targets")),
@@ -208,6 +210,13 @@ detail_process <- function(data, model, id) {
     tags$ul(class = "elist", lapply(seq_len(nrow(ms)), function(i) tags$li(
       sel_link("milestone", ms$id[i], ms$name[i]),
       tags$span(class = "emeta", lvl(ms$level[i]), if (!model$in_scope[[ms$id[i]]]) " \u00b7 out")))))
+}
+
+exponent_label <- function(p) {
+  if (p == 0) "fixed whatever the processes"
+  else if (abs(p - 1) < 1e-9) "proportional to processes"
+  else if (p > 1) sprintf("each extra process costs more (exponent %.2g)", p)
+  else sprintf("upfront investment, each extra process costs less (exponent %.2g)", p)
 }
 
 scalability_label <- function(x) {

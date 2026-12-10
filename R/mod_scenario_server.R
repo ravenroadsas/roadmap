@@ -25,28 +25,38 @@ mod_scenario_server <- function(id, data, graph, cfg_table, apply = NULL) {
     observeEvent(input$reset, {
       for (k in levers) shiny::updateSliderInput(session, k, value = base[[k]])
       shiny::updateRadioButtons(session, "acc", selected = "plan")
+      shiny::updateCheckboxInput(session, "cap_on", value = FALSE)
     })
+    output$v_cap <- shiny::renderText(if (isTRUE(input$cap_on)) sprintf("$%.1fM / yr", input$cap %||% 0) else "off")
+    capped <- reactive(isTRUE(input$cap_on) && is.numeric(input$cap) && input$cap > 0)
 
     cfg <- reactive({
       v <- base
       for (k in levers) v[[k]] <- input[[k]] %||% base[[k]]
-      v$resource_multiplier <- if (identical(input$acc, "more")) input$rm %||% 2 else 1
+      v$resource_multiplier <- if (identical(input$acc, "more") && !capped()) input$rm %||% 2 else 1
       v$since <- identical(input$basis, "since")
       v
     }) |> shiny::debounce(200)
 
     solved <- reactive({
       acc <- input$acc %||% "plan"
-      if (!acc %in% c("date", "due")) return(NULL)
+      if (!acc %in% c("date", "due") || capped()) return(NULL)
       solve_target(data, graph, cfg(), as.numeric(input$target %||% NA),
                    scope = if (acc == "due") "due" else "date",
                    r_max = max(cfg_table$max[cfg_table$key == "resource_multiplier"], 1),
                    targets = targets())
     })
+    cap_val <- reactive(input$cap) |> shiny::debounce(300)
+    levelled <- reactive({
+      if (!capped()) return(NULL)
+      budget_level(data, graph, cfg(), base, cap_val(), targets())
+    })
     scenario <- reactive(list(cfg = cfg(), base = base, targets = targets(),
                               r_max = max(cfg_table$max[cfg_table$key == "resource_multiplier"], 1),
-                              resources = if (is.null(solved())) NULL else solved()$resources))
-    model <- reactive(run_model(data, graph, scenario()$cfg, base, scenario()$resources, targets()))
+                              resources = if (is.null(solved())) NULL else solved()$resources,
+                              data = if (is.null(levelled())) NULL else levelled()$data,
+                              cap = if (is.null(levelled())) NA_real_ else levelled()$cap))
+    model <- reactive(run_model(scenario()$data %||% data, graph, scenario()$cfg, base, scenario()$resources, targets()))
     base_model <- reactive(run_model(data, graph, utils::modifyList(base, list(since = cfg()$since)), base))
 
     output$headline <- shiny::renderUI({
@@ -61,11 +71,14 @@ mod_scenario_server <- function(id, data, graph, cfg_table, apply = NULL) {
         tg <- targets()
         acc <- input$acc %||% "plan"
         label <- paste0("Maturity targets: ", paste(sprintf("%s %s", names(tg), lvl(tg)), collapse = ", "),
-                        " | acceleration: ", c(plan = "plan", more = "more resources", date = "target date", due = "due dates")[[acc]])
-        cashflow_workbook(file, data, model(), base, label)
+                        " | acceleration: ", c(plan = "plan", more = "more resources", date = "target date", due = "due dates")[[acc]],
+                        if (capped()) sprintf(" | yearly budget cap $%.1fM (acceleration off)", input$cap))
+        cashflow_workbook(file, scenario()$data %||% data, model(), base, label)
       })
     output$maturity <- shiny::renderUI(maturity_ui(data, model(), base_model()))
-    output$timing <- shiny::renderUI(timing_ui(data, model(), base_model(), solved()))
+    output$timing <- shiny::renderUI(tagList(
+      if (!is.null(levelled())) budget_ui(data, levelled()),
+      timing_ui(scenario()$data %||% data, model(), base_model(), solved())))
     scenario
   })
 }
@@ -92,6 +105,38 @@ maturity_ui <- function(data, model, base_model) {
     if (length(s$added) || length(s$dropped)) tags$p(class = "t-line",
       if (length(s$added)) tagList(tags$b(sprintf("%d enabler%s added: ", length(s$added), if (length(s$added) > 1) "s" else "")), paste(ename(s$added), collapse = ", "), ". "),
       if (length(s$dropped)) tagList(tags$b(sprintf("%d no longer needed: ", length(s$dropped))), paste(ename(s$dropped), collapse = ", "), ".")))
+}
+
+#' What the yearly budget cap does: spend per year and the enablers it delays
+budget_ui <- function(data, lev) {
+  mv <- budget_moves(data, lev)
+  k <- lev$counted
+  sp <- lev$spend[k]; pl <- lev$spend_plan[k]; yr <- lev$years[k]
+  top <- max(c(sp, pl, lev$cap), 1e-9)
+  bar <- function(v, cls) tags$span(class = paste("bc-bar", cls), style = sprintf("width:%.1f%%", 100 * v / top))
+  tags$div(class = "budget",
+    tags$div(class = "pane-h", tags$span(sprintf("Yearly budget cap: $%.1fM", lev$cap)),
+             tags$span(class = "hint", "spend = capex + people + opex of the enablers in scope, $M \u00b7 acceleration off")),
+    if (!lev$fits || length(lev$over)) tags$p(class = "t-bad", tags$b("The scope does not fit under the cap by the horizon"),
+      sprintf(": over in %s. Lower the maturity targets or raise the cap.", paste(lev$over, collapse = ", ")))
+    else tags$p(class = "t-ok", tags$b("Fits under the cap. "),
+      if (nrow(mv)) sprintf("%d enabler%s start later; last milestone %s (plan %s).", nrow(mv), if (nrow(mv) > 1) "s" else "",
+                            q_of(lev$last), q_of(lev$last_plan)) else "The plan already fits: no date moves."),
+    tags$table(class = "tt bc",
+      tags$thead(tags$tr(tags$th("Year"), tags$th(class = "bc-c", "Spend vs cap"), tags$th(class = "r", "Capped"), tags$th(class = "r", "Plan"))),
+      tags$tbody(lapply(seq_along(yr), function(i) tags$tr(
+        tags$td(yr[i]),
+        tags$td(class = "bc-c", tags$div(class = "bc-track", bar(pl[i], "plan"), bar(sp[i], if (sp[i] > lev$cap + 1e-6) "over" else "cap"),
+                tags$span(class = "bc-cap", style = sprintf("left:%.1f%%", 100 * lev$cap / top)))),
+        tags$td(class = "r", fmt_musd(sp[i])), tags$td(class = "r", tags$span(class = "hint", fmt_musd(pl[i]))))))),
+    if (nrow(mv)) tags$details(class = "bc-moves",
+      tags$summary(sprintf("Enablers that start later (%d)", nrow(mv))),
+      tags$table(class = "tt",
+        tags$thead(tags$tr(tags$th("Enabler"), tags$th(class = "r", "Start"), tags$th(class = "r", "Go-live"), tags$th(class = "r", "Delay"))),
+        tags$tbody(lapply(seq_len(nrow(mv)), function(i) tags$tr(
+          tags$td(mv$name[i]), tags$td(class = "r", mv$start_plan[i], " \u2192 ", mv$start[i]),
+          tags$td(class = "r", mv$end_plan[i], " \u2192 ", mv$end[i]),
+          tags$td(class = "r", sprintf("%.2f yr", mv$delay_years[i]))))))))
 }
 
 #' What acceleration does: feasibility, late milestones, accelerated enablers

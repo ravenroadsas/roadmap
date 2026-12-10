@@ -2,7 +2,7 @@
 #' @param scenario reactive list(cfg, base, resources, targets) from the scenario view.
 mod_resources_server <- function(id, data, graph, scenario) {
   moduleServer(id, function(input, output, session) {
-    model <- reactive({ sc <- scenario(); run_model(data, graph, sc$cfg, sc$base, sc$resources, sc$targets) })
+    model <- reactive({ sc <- scenario(); run_model(sc$data %||% data, graph, sc$cfg, sc$base, sc$resources, sc$targets) })
     rt <- reactive(resources_table(model()))
     f1 <- function(v) formatC(v, format = "f", digits = 1)
     output$figs <- shiny::renderUI({
@@ -49,7 +49,7 @@ mod_resources_server <- function(id, data, graph, scenario) {
               tags$td(class = "r", f1(sum(r$fte_partner)), " FTE-yr")))))
     })
     output$concepts <- shiny::renderUI({
-      x <- resources_by_concept(data, model())
+      x <- resources_by_concept(scenario()$data %||% data, model())
       f1 <- function(v) formatC(v, format = "f", digits = 1)
       tags$div(class = "rs-tbl",
         tags$div(class = "pane-h", tags$span("By concept"), tags$span(class = "hint", "FTE-years over the build \u00b7 cash to horizon")),

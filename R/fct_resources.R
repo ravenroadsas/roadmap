@@ -109,7 +109,7 @@ cashflow_workbook <- function(path, data, model, base = model$cfg, label = "Scen
       "step share = (curve(level) - curve(previous level)) / (curve(M5) - curve(current level)); ramp = linear from the step date over adoption_years, averaged over the four quarters of the year",
       "enabler cost per year = (capex over the build + people during the build + opex from go-live) x cost_multiplier x scope factor; see Cost_by_enabler, Cost_by_year",
       "internal FTE x fte_cost + SME FTE x fte_cost x sme_cost_factor + partner FTE x fte_cost x (1 + partner_premium), $k/yr / 1000, x resource multiplier",
-      "milestones at or below each process's target level are in scope; enablers needed by them (with foundations) are costed; per-process enablers scaled by (processes needing / served) ^ scalability"),
+      "milestones at or below each process's target level are in scope; enablers needed by them (with foundations) are costed; enablers with a process_exponent p scaled by (processes needing / needing at base targets) ^ p; otherwise per-process enablers by (processes needing / served) ^ scalability"),
     stringsAsFactors = FALSE)
 
   ct <- data.frame(key = names(cfg), scenario = vapply(cfg, function(x) as.numeric(x)[1], 0),
@@ -152,7 +152,8 @@ cashflow_workbook <- function(path, data, model, base = model$cfg, label = "Scen
   f <- model$scope_factor[e$id]
   ce <- data.frame(enabler_id = e$id, name = e$name, group = e$enabler_group, concept = e$concept, level = lvl(e$level),
                    needed = f > 0, cost_basis = e$cost_basis, processes_needing = unname(model$scope_n[e$id]),
-                   processes_served = unname(model$scope_N[e$id]), scope_factor = unname(f), scalability = e$scalability,
+                   processes_served = unname(model$scope_N[e$id]), processes_base = unname(model$scope_ref[e$id]),
+                   process_exponent = e$process_exponent %||% NA_real_, scope_factor = unname(f), scalability = e$scalability,
                    start = e$start_q, go_live_plan = e$end_q, go_live_scenario = q_of(sch$end),
                    resource_multiplier = sch$resources, effort_factor = sch$cost_factor,
                    capex_input = e$capex_musd, opex_input_per_year = e$opex_musd_yr,

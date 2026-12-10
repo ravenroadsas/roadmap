@@ -6,7 +6,8 @@ history_tables <- function(value_past = NA) {
   t$process$start_level <- c(1, NA)
   t$milestone <- rbind(t$milestone, data.frame(id = "S1", process_id = "P1", name = "s1", due = "2024-12", level = 2))
   t$enabler <- rbind(t$enabler, data.frame(id = "E0", concept_id = "C4", name = "e0", level = 2, start_q = "2024Q1",
-                                           end_q = "2024Q4", capex_musd = 2, opex_musd_yr = 0.5, cost_basis = "fixed", scalability = 1))
+                                           end_q = "2024Q4", capex_musd = 2, opex_musd_yr = 0.5, cost_basis = "fixed", scalability = 1,
+                                           process_exponent = NA_real_))
   t$concept <- rbind(t$concept, data.frame(id = "C4", name = "c4", enabler_group = "digital", subgroup = "s", fte_internal = 0, fte_partner = 0))
   t$milestone_enabler <- rbind(t$milestone_enabler, data.frame(milestone_id = "S1", enabler_id = "E0", weight = 1))
   t$metric_milestone <- rbind(t$metric_milestone, data.frame(metric_id = "K1", milestone_id = "S1"))

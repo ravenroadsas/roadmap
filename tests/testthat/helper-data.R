@@ -30,7 +30,8 @@ tiny_tables <- function() {
                          name = c("e1", "e2", "e3", "e4"), level = c(2, 3, 2, 4),
                          start_q = c("2026Q1", "2026Q3", "2026Q1", "2027Q1"), end_q = c("2026Q4", "2027Q2", "2026Q2", "2027Q4"),
                          capex_musd = c(4, 2, 1, 3), opex_musd_yr = c(1, 0, 0, 0),
-                         cost_basis = c("fixed", "fixed", "per_process", "fixed"), scalability = c(0, 1, 0.5, 1)),
+                         cost_basis = c("fixed", "fixed", "per_process", "fixed"), scalability = c(0, 1, 0.5, 1),
+                         process_exponent = NA_real_),
     milestone_enabler = data.frame(milestone_id = c("S3", "S3", "S4", "T2", "T3"),
                                    enabler_id = c("E2", "E3", "E4", "E3", "E2"), weight = c(3, 1, 1, 1, 1)),
     enabler_dependency = data.frame(enabler_id = "E2", requires_id = "E1")

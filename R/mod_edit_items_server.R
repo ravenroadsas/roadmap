@@ -3,7 +3,7 @@ FIELD_LABELS <- c(id = "ID", name = "Name", owner = "Owner", process_id = "Lead 
                   baseline = "Baseline", target = "Target", enabler_group = "Group", subgroup = "Subgroup",
                   fte_internal = "Internal FTE", fte_partner = "Partner FTE", concept_id = "Concept",
                   start_q = "Start (YYYYQn)", end_q = "Go-live (YYYYQn)", capex_musd = "Capex, $M",
-                  opex_musd_yr = "Opex, $M / year", cost_basis = "Cost basis", scalability = "Scalability")
+                  opex_musd_yr = "Opex, $M / year", cost_basis = "Cost basis", scalability = "Scalability", process_exponent = "Process exponent")
 
 FORM_LAYOUT <- list(
   process = list(list(NULL, c("id", "name", "owner"))),
@@ -14,7 +14,7 @@ FORM_LAYOUT <- list(
                  list("People over the build window", c("fte_internal", "fte_partner"))),
   enabler = list(list(NULL, c("id", "name", "concept_id")),
                  list("Schedule", c("start_q", "end_q", "scalability")),
-                 list("Cost", c("capex_musd", "opex_musd_yr", "cost_basis"))))
+                 list("Cost", c("capex_musd", "opex_musd_yr", "cost_basis", "process_exponent"))))
 
 #' Editor step 2 server: list, form, add, save, delete
 mod_edit_items_server <- function(id, st) {
@@ -72,7 +72,7 @@ mod_edit_items_server <- function(id, st) {
         if (!is.na(v) && nzchar(v) && !v %in% ch) ch <- c(ch, stats::setNames(v, paste(v, "(missing)")))
         shiny::selectInput(inp, lab, choices = c(if (!length(ch)) c("(none yet)" = ""), ch), selected = if (is.null(v) || is.na(v)) NULL else v, selectize = FALSE)
       } else if (sp[[1]] %in% c("num", "int")) {
-        shiny::numericInput(inp, lab, value = if (is.null(v)) NA else v, step = if (col == "scalability") 0.1 else 1)
+        shiny::numericInput(inp, lab, value = if (is.null(v)) NA else v, step = if (col %in% c("scalability", "process_exponent")) 0.1 else 1)
       } else {
         shiny::textInput(inp, lab, value = if (is.null(v) || is.na(v)) "" else v)
       }

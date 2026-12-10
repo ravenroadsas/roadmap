@@ -53,7 +53,10 @@ frontier_evaluator <- function(data, graph, cfg, base = cfg) {
     for (e in c(ch$direct, ch$foundation)) minlev[e, pid] <- min(minlev[e, pid], l)
   }
   en <- data$enabler[match(ids, data$enabler$id), ]
-  sc <- pmin(pmax(ifelse(is.na(en$scalability), 0, en$scalability), 0), 2)
+  tg0 <- effective_targets(data)
+  ref0 <- vapply(seq_along(ids), function(j) sum(tg0[p$id] >= minlev[j, ]), 0)
+  N0 <- rowSums(is.finite(minlev))
+  ref0 <- ifelse(ref0 > 0, ref0, N0)
 
   # value: per metric, the processes that move it and a memo of computed rows
   mt <- data$metric
@@ -79,7 +82,7 @@ frontier_evaluator <- function(data, graph, cfg, base = cfg) {
       if (!length(served)) next
       k <- 0                                                    # processes needing it
       for (s in served) k <- k + (grid[, p$id[s]] >= minlev[j, s])
-      f <- if (en$cost_basis[j] == "per_process") ifelse(k > 0, (k / length(served))^sc[j], 0) else as.numeric(k > 0)
+      f <- process_factor(k, N0[j], ref0[j], en[j, , drop = FALSE])
       cost <- cost + f * e_tot[[ids[j]]]
       cost_npv <- cost_npv + f * e_npv[j]
     }

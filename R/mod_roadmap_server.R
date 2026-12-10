@@ -9,13 +9,14 @@ mod_roadmap_server <- function(id, data, graph, scenario) {
     scope <- reactive(input$scope %||% character(0)) |> shiny::debounce(250)
     query <- reactive(input$query %||% "") |> shiny::debounce(300)
 
+    dd <- reactive(scenario()$data %||% data)            # enabler dates levelled under a budget cap
     model <- reactive({
       sc <- scenario()
-      run_model(data, graph, sc$cfg, sc$base, sc$resources, targets = sc$targets, scope = scope())
+      run_model(dd(), graph, sc$cfg, sc$base, sc$resources, targets = sc$targets, scope = scope())
     })
 
     observe({
-      p <- viz_payload(data, model(), query(), session$ns(""))
+      p <- viz_payload(dd(), model(), query(), session$ns(""))
       session$sendCustomMessage("roadmap-data",
         as.character(jsonlite::toJSON(p, dataframe = "rows", auto_unbox = TRUE, digits = 4)))
     })
@@ -23,7 +24,7 @@ mod_roadmap_server <- function(id, data, graph, scenario) {
     # acceleration curve: computed only while its view is open (one solve per quarter)
     curve <- reactive({
       sc <- scenario()
-      acceleration_curve(data, graph, sc$cfg, sc$base, sc$targets, scope(), r_max = sc$r_max %||% 5)
+      acceleration_curve(dd(), graph, sc$cfg, sc$base, sc$targets, scope(), r_max = sc$r_max %||% 5)
     })
     observe({
       shiny::req(identical(input$view, "accel"))
@@ -34,7 +35,7 @@ mod_roadmap_server <- function(id, data, graph, scenario) {
     output$headline <- shiny::renderUI({
       n <- length(scope())
       chg <- sum(scenario()$targets != data$process$target_level)
-      headline(data, model(), note = paste0(
+      headline(dd(), model(), note = paste0(if (!is.na(scenario()$cap %||% NA)) sprintf("Budget cap $%.1fM/yr \u00b7 ", scenario()$cap),
         if (n == length(pids)) "All processes" else if (n == 0) "No process in scope" else sprintf("%d of %d processes in scope", n, length(pids)),
         if (chg) sprintf(" \u00b7 %d maturity target%s from the Scenario view", chg, if (chg > 1) "s" else "") else " \u00b7 base maturity targets"))
     })
@@ -43,6 +44,6 @@ mod_roadmap_server <- function(id, data, graph, scenario) {
       s <- selection()
       if (is.null(s)) "Metrics" else c(milestone = "Milestone", metric = "Metric", enabler = "Enabler", process = "Process")[[s$type]]
     })
-    output$detail <- shiny::renderUI(detail_ui(data, model(), selection()))
+    output$detail <- shiny::renderUI(detail_ui(dd(), model(), selection()))
   })
 }

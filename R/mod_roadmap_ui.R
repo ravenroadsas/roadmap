@@ -1,4 +1,4 @@
-#' Roadmap view: scope | chronogram, value chain, delivery or acceleration | detail
+#' Roadmap view: scope | chronogram, value chain, delivery, value or acceleration | detail
 mod_roadmap_ui <- function(id, data) {
   ns <- NS(id)
   p <- data$process
@@ -19,6 +19,7 @@ mod_roadmap_ui <- function(id, data) {
           tags$button(class = "vw", `data-view` = "chrono", `aria-pressed` = "true", "Chronogram"),
           tags$button(class = "vw", `data-view` = "chain", `aria-pressed` = "false", "Value chain"),
           tags$button(class = "vw", `data-view` = "delivery", `aria-pressed` = "false", "Delivery"),
+          tags$button(class = "vw", `data-view` = "value", `aria-pressed` = "false", "Value"),
           tags$button(class = "vw", `data-view` = "accel", `aria-pressed` = "false", "Acceleration")),
         tags$div(class = "vizscroll", tags$div(class = "rm-viz")),
         tags$div(class = "legend rm-legend")),

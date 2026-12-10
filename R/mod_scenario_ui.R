@@ -29,6 +29,12 @@ mod_scenario_ui <- function(id, cfg_table, data) {
   due_t <- due_to_time(data$milestone$due)
   qs <- seq(2026.75, 2031, by = 0.25)
   last_q <- ceiling(max(due_t) * 4) / 4
+  peak <- tryCatch({
+    m <- run_model(data, build_graph(data), config_values(cfg_table))
+    max(colSums(m$cost)[m$years >= m$valuation_year])
+  }, error = function(e) 20)
+  cap_max <- max(5, ceiling(peak * 1.2))
+  cap_default <- max(1, round(peak / 2 * 2) / 2)
   tags$div(class = "scn",
     tags$aside(class = "levers",
       tags$div(class = "pane-h", tags$span("Digital maturity targets"),
@@ -48,6 +54,16 @@ mod_scenario_ui <- function(id, cfg_table, data) {
           "systems already built still count. Since %d: the history's costs and value too.",
           "Both are NPV in January %d money."), vy, first, vy))),
       lapply(seq_len(nrow(lev)), function(i) slider(lev[i, ])),
+      tags$div(class = "lever",
+        tags$div(class = "lever-h", tags$span("Yearly budget cap"), tags$span(class = "lever-v", shiny::textOutput(ns("v_cap"), inline = TRUE))),
+        shiny::checkboxInput(ns("cap_on"), "Cap the yearly spend", value = FALSE),
+        shiny::conditionalPanel("input.cap_on", ns = ns,
+          shiny::sliderInput(ns("cap"), NULL, min = 1, max = cap_max, value = cap_default, step = 0.5,
+                             ticks = FALSE, sep = "", width = "100%")),
+        tags$div(class = "lever-d", paste(
+          "Spend (capex, people and opex) stays under the cap every year from the valuation date: enablers",
+          "start later, prerequisites first, with the same team and cost. Acceleration is off while the cap is on;",
+          "the Frontier stays uncapped."))),
       tags$div(class = "lever",
         tags$div(class = "lever-h", tags$span("Acceleration")),
         shiny::radioButtons(ns("acc"), NULL, choices = c("Plan" = "plan", "More resources" = "more",

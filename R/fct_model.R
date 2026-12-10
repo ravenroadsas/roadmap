@@ -443,26 +443,48 @@ value_profile <- function(metric, steps, cfg, base, years) {
 #' Which enablers the in-scope milestones need, at what cost factor
 #'
 #' An enabler is needed if an in-scope milestone requires it (directly or
-#' as a prerequisite). Its cost counts in full when cost_basis is "fixed";
-#' when "per_process" it scales with the processes it serves that need it:
-#' (n / N)^scalability, where N counts every process with a milestone that
-#' needs it (at any level).
-#' @return list(factor, n, N) named by enabler.
+#' as a prerequisite). n counts the processes it serves that need it.
+#' * process_exponent p given: the input cost is the cost for the processes
+#'   that need it at the base targets (ref); the scenario pays (n / ref)^p.
+#'   p = 0 fixed, 1 proportional, > 1 each extra process costs more, < 1
+#'   upfront investment. When no process needs it at the base targets, ref
+#'   is every process it serves (N).
+#' * otherwise, cost_basis "fixed": full cost; "per_process":
+#'   (n / N)^scalability, where N counts every process with a milestone that
+#'   needs it (at any level).
+#' @return list(factor, n, N, ref) named by enabler.
 scope_factors <- function(data, graph, in_scope) {
   ids <- graph$ids
   ms <- data$milestone
+  base_in <- milestones_in_scope(data, effective_targets(data))
   chain_of <- lapply(graph$chains, function(ch) c(ch$direct, ch$foundation))
   serves <- lapply(stats::setNames(ids, ids), function(e) {
     k <- names(Filter(function(ch) e %in% ch, chain_of))
-    list(all = unique(ms$process_id[ms$id %in% k]), on = unique(ms$process_id[ms$id %in% k & in_scope[ms$id]]))
+    list(all = unique(ms$process_id[ms$id %in% k]), on = unique(ms$process_id[ms$id %in% k & in_scope[ms$id]]),
+         base = unique(ms$process_id[ms$id %in% k & base_in[ms$id]]))
   })
   N <- vapply(serves, function(x) length(x$all), 1L)
   n <- vapply(serves, function(x) length(x$on), 1L)
+  ref <- vapply(serves, function(x) length(x$base), 1L)
+  ref <- ifelse(ref > 0, ref, N)
   e <- data$enabler[match(ids, data$enabler$id), ]
+  f <- process_factor(n, N, ref, e)
+  list(factor = stats::setNames(f, ids), n = stats::setNames(n, ids), N = stats::setNames(N, ids),
+       ref = stats::setNames(ref, ids))
+}
+
+#' Cost factor of enablers given the processes that need them (vectorised)
+#' @param n processes needing it; N processes served; ref processes needing it
+#'   at the base targets; e enabler rows (or one row, recycled).
+process_factor <- function(n, N, ref, e) {
+  p <- suppressWarnings(as.numeric(e$process_exponent %||% NA_real_))
+  p <- pmax(p, 0)
   sc <- pmin(pmax(ifelse(is.na(e$scalability), 0, e$scalability), 0), 2)
   per <- e$cost_basis == "per_process"
-  f <- ifelse(n == 0, 0, ifelse(per & N > 0, (n / pmax(N, 1))^sc, 1))
-  list(factor = stats::setNames(f, ids), n = stats::setNames(n, ids), N = stats::setNames(N, ids))
+  if (length(p) == 1 && length(n) > 1) { p <- rep(p, length(n)); sc <- rep(sc, length(n)); per <- rep(per, length(n)) }
+  old <- ifelse(per & N > 0, (n / pmax(N, 1))^sc, 1)
+  new <- (n / pmax(ref, 1))^ifelse(is.na(p), 0, p)
+  ifelse(n == 0, 0, ifelse(is.na(p), old, new))
 }
 
 #' Years, valuation date and discount factors
@@ -521,7 +543,7 @@ run_model <- function(data, graph, cfg, base = cfg, resources = NULL, targets = 
     cost_parts = parts, full_cost = full_cost,
     cost = full_cost * sf$factor[rownames(full_cost)],
     fte = fte_parts(data$enabler, years, sched, sf$factor),
-    scope_factor = sf$factor, scope_n = sf$n, scope_N = sf$N, alloc = alloc,
+    scope_factor = sf$factor, scope_n = sf$n, scope_N = sf$N, scope_ref = sf$ref, alloc = alloc,
     value = value, run_rate = attr(value, "run_rate"), impact = attr(value, "impact"),
     metric_level = vapply(data$metric$id, function(k) {
       st <- steps[[k]]

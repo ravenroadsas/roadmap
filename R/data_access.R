@@ -131,7 +131,8 @@ INPUT_SPEC <- list(
     value_musd = list("num", FALSE, 0, "Annual value, $M, of going from the current level to M5 (100% impact)"),
     value_past_musd = list("num", FALSE, NA, "Annual value, $M, of the steps already taken (start level to current level); empty = same $ per point of the curve as value_musd"),
     value_driver = list("chr", FALSE, "none", "oil_price, fte_cost or none"),
-    curve_id = list("chr", TRUE, NA, "Impact curve: % of the impact reached at each maturity level")),
+    curve_id = list("chr", TRUE, NA, "Impact curve: % of the impact reached at each maturity level"),
+    metric_group = list("chr", FALSE, NA_character_, "Metrics of the same kind across processes (e.g. Production recovered), summed in the Value view; empty = grouped by name")),
   metric_milestone = list(
     metric_id = list("chr", TRUE, NA, "Metric ID"),
     milestone_id = list("chr", TRUE, NA, "A milestone that moves the metric up its curve")),
@@ -162,7 +163,8 @@ INPUT_SPEC <- list(
     capex_musd = list("num", FALSE, 0, "One-off investment, $M"),
     opex_musd_yr = list("num", FALSE, 0, "Running cost per year after go-live, $M"),
     cost_basis = list("chr", FALSE, "fixed", "fixed, or per_process (scales with the processes that need it)"),
-    scalability = list("num", FALSE, 0, "0 rigid, 1 linear, >1 better than linear (time and per-process cost)")),
+    scalability = list("num", FALSE, 0, "0 rigid, 1 linear, >1 better than linear (time and per-process cost)"),
+    process_exponent = list("num", FALSE, NA_real_, "Cost vs the processes that need it, relative to the base targets: 0 fixed, 1 proportional, >1 each extra process costs more, <1 upfront investment (each extra process costs less). Empty: cost_basis and scalability decide")),
   milestone_enabler = list(
     milestone_id = list("chr", TRUE, NA, "Milestone ID"),
     enabler_id = list("chr", TRUE, NA, "Enabler the milestone requires"),

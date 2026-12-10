@@ -4,7 +4,7 @@ test_that("concept FTE is spread over its enablers, keeping total effort", {
                                            fte_internal = 10, fte_partner = 0))
   t$enabler <- rbind(t$enabler,
     data.frame(id = c("E5", "E6"), concept_id = "C4", name = c("e5", "e6"), level = 3, start_q = c("2026Q1", "2026Q1"),
-               end_q = c("2026Q4", "2026Q4"), capex_musd = 0, opex_musd_yr = 0, cost_basis = "fixed", scalability = 1))
+               end_q = c("2026Q4", "2026Q4"), capex_musd = 0, opex_musd_yr = 0, cost_basis = "fixed", scalability = 1, process_exponent = NA_real_))
   e <- prepare_data(t)$enabler
   expect_equal(e$fte_internal[e$id %in% c("E5", "E6")], c(5, 5))   # parallel: 10 FTE shared
   expect_equal(e$enabler_group[e$id == "E5"], "data")
@@ -155,4 +155,42 @@ test_that("the cumulative discounted net value ends at the NPV", {
   p <- portfolio(m)
   expect_equal(p$cum_disc[length(p$cum_disc)], p$npv)
   expect_match(as.character(cash_chart(p, p)), fmt_musd(p$npv, 0), fixed = TRUE)
+})
+
+test_that("process_exponent scales cost with the processes that need it, relative to the base targets", {
+  t <- tiny_tables()
+  # E2 serves P1 (S3) and P2 (T3); both need it at base targets (ref = 2)
+  t$enabler$process_exponent <- c(NA, 1, NA, NA)
+  expect_equal(tiny_model(t = t)$scope_factor[["E2"]], 1)
+  expect_equal(tiny_model(t = t, scope = "P1")$scope_factor[["E2"]], 0.5)
+  expect_equal(tiny_model(t = t, scope = "P2")$scope_factor[["E2"]], 0.5)
+  t$enabler$process_exponent <- c(NA, 0.5, NA, NA)
+  expect_equal(tiny_model(t = t, scope = "P1")$scope_factor[["E2"]], 0.5^0.5)
+  t$enabler$process_exponent <- c(NA, 2, NA, NA)
+  expect_equal(tiny_model(t = t, scope = "P1")$scope_factor[["E2"]], 0.25)
+  t$enabler$process_exponent <- c(NA, 0, NA, NA)
+  expect_equal(tiny_model(t = t, scope = "P1")$scope_factor[["E2"]], 1)
+  # base targets below the enabler: one process at base, two in the scenario -> 2x
+  t$process$target_level <- c(4, 2)
+  t$enabler$process_exponent <- c(NA, 1, NA, NA)
+  m <- tiny_model(t = t, targets = c(P2 = 3))
+  expect_equal(m$scope_factor[["E2"]], 2)
+  expect_equal(sum(m$cost["E2", ]), 2 * sum(m$full_cost["E2", ]))
+  # an empty exponent keeps the cost_basis rule
+  t$enabler$process_exponent <- NA_real_
+  expect_equal(tiny_model(t = t, scope = "P1")$scope_factor[["E3"]], 0.5^0.5)
+})
+
+test_that("frontier evaluator uses the same process_exponent factor", {
+  t <- tiny_tables()
+  t$process$target_level <- c(4, 2)
+  t$enabler$process_exponent <- c(0, 1, 0.5, 2)
+  d <- prepare_data(t); g <- build_graph(d)
+  ev <- frontier_evaluator(d, g, tiny_cfg(), tiny_cfg())
+  grid <- data.frame(P1 = c(4, 3, 2), P2 = c(3, 2, 3))
+  r <- ev(as.matrix(grid))
+  for (i in 1:3) {
+    m <- run_model(d, g, tiny_cfg(), tiny_cfg(), targets = c(P1 = grid$P1[i], P2 = grid$P2[i]))
+    expect_equal(r$investment[i], portfolio(m)$total_cost, tolerance = 1e-9)
+  }
 })

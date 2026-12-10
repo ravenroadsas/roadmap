@@ -1,4 +1,4 @@
-/* Roadmap canvas v3: chronogram, value chain, delivery and acceleration.
+/* Roadmap canvas v3: chronogram, value chain, delivery, value and acceleration.
    Investment builds enablers; enablers and the process's target maturity
    make milestones possible; milestones move metrics up their impact curve;
    metrics create value. Runs in the browser: R sends a payload
@@ -214,6 +214,68 @@ function renderDelivery(){
     head('By year','')+`<table class="tt d-tbl"><thead>${th}</thead><tbody>${tr}${tot}</tbody></table></div>`;
   q('.rm-legend').innerHTML='<span>Enablers by scenario go-live year, milestones by the year they are ready (enablers needed by the milestones shown; follows the scope and search) · maturity from the start level through history and the scenario targets · greyed years are before today</span>'}
 
+/* ---------- value ---------- */
+// value generated to the horizon, metrics of the same kind summed across processes (metric_group, else name)
+const VCOL=['#257de0','#f47230','#00b894','#f2a600','#ee7fac'],VOTHER='#d5dadd';
+function valueData(){
+  const p=S.p,ys=arr(p.years),mts=p.metrics.filter(k=>PR[k.process]&&PR[k.process].show);
+  const G={};
+  mts.forEach(k=>{const v=arr(k.vals),tot=v.reduce((a,x)=>a+x,0);if(tot<=1e-9&&k.run<=1e-9)return;
+    const g=G[k.group]||(G[k.group]={name:k.group,ms:[],vals:ys.map(()=>0),tot:0,run:0,pv:0,procs:new Set()});
+    g.ms.push({k,tot});v.forEach((x,i)=>g.vals[i]+=x);g.tot+=tot;g.run+=k.run;g.pv+=k.pv;g.procs.add(k.process)});
+  const gs=Object.values(G).sort((a,b)=>b.tot-a.tot);gs.forEach(g=>g.ms.sort((a,b)=>b.tot-a.tot));
+  return{ys,gs,tot:gs.reduce((a,g)=>a+g.tot,0),pv:gs.reduce((a,g)=>a+g.pv,0),run:gs.reduce((a,g)=>a+g.run,0)}}
+function renderValue(){
+  const p=S.p,box=q('.rm-viz'),W=Math.max(720,box.parentElement.clientWidth),D=valueData();
+  if(!D.gs.length){box.innerHTML='<p class="hint">No value in scope.</p>';q('.rm-legend').innerHTML='';return}
+  const head=(t,h)=>`<div class="d-h"><span>${t}</span><span class="hint">${h}</span></div>`;
+  const pn=id=>PR[id]?esc(PR[id].name):esc(id);
+  const tipG=g=>`<b>${esc(g.name)}</b><br>${fmtM(g.tot)} to ${D.ys[D.ys.length-1]} · ${fmtM(g.run)} / yr at the horizon<br>`+
+    g.ms.slice(0,10).map(m=>`${pn(m.k.process)}: ${fmtM(m.tot)}`).join('<br>')+(g.ms.length>10?`<br>… and ${g.ms.length-10} more`:'');
+  // 1. ranked bars: value to the horizon per group
+  const LW=Math.min(260,Math.max(150,W*.26)),RW=150,bh=14,rh=24,T=6,H1=T+rh*D.gs.length+4,mx=Math.max(...D.gs.map(g=>g.tot),1e-9);
+  const bx=v=>LW+(W-LW-RW)*v/mx;
+  let b1='';
+  D.gs.forEach((g,i)=>{const y=T+i*rh,w=Math.max(bx(g.tot)-LW,1);
+    b1+=`<g class="v-row" data-tip="${esc(tipG(g))}"><rect class="v-hit" x="0" y="${y}" width="${W}" height="${rh}"/>`+
+      `<text class="v-lab" x="${LW-10}" y="${y+rh/2+4}" text-anchor="end">${esc(cut(g.name,Math.floor((LW-14)/6.9)))}</text>`+
+      `<path class="v-bar" d="M${LW},${y+(rh-bh)/2}h${Math.max(w-4,0)}a4,4 0 0 1 4,4v${bh-8}a4,4 0 0 1 -4,4h${-Math.max(w-4,0)}z"/>`+
+      `<text class="v-val" x="${LW+w+6}" y="${y+rh/2+4}">${fmtM(g.tot)}</text>`+
+      `<text class="v-run" x="${W-4}" y="${y+rh/2+4}" text-anchor="end">${fmtM(g.run)} / yr</text></g>`});
+  b1+=`<line class="v-base" x1="${LW}" x2="${LW}" y1="${T-2}" y2="${H1-2}"/>`;
+  // 2. value per year, top five groups stacked + other
+  const top=D.gs.slice(0,5),rest=D.gs.slice(5),ser=top.map((g,i)=>({name:g.name,vals:g.vals,c:VCOL[i]}));
+  if(rest.length)ser.push({name:`Other (${rest.length})`,vals:D.ys.map((_,j)=>rest.reduce((a,g)=>a+g.vals[j],0)),c:VOTHER,other:true});
+  const ys=D.ys,n=ys.length,L=52,Rm=16,H2=220,T2=16,B2=26,cw=(W-L-Rm)/n;
+  const tots=ys.map((_,j)=>ser.reduce((a,s)=>a+s.vals[j],0)),mx2=Math.max(...tots,1e-9);
+  const st=[1,2,5,10,20,25,50,100,200,500].find(x=>mx2/x<=6)||1000,top2=Math.ceil(mx2/st)*st,sy=v=>T2+(1-v/top2)*(H2-T2-B2);
+  let b2='';for(let v=0;v<=top2+1e-9;v+=st)b2+=`<line class="ch-grid" x1="${L}" x2="${W-Rm}" y1="${sy(v)}" y2="${sy(v)}"/><text class="c-axis" x="${L-8}" y="${sy(v)+3.5}" text-anchor="end">${v}</text>`;
+  const bw=Math.min(40,cw*.6);
+  ys.forEach((y,j)=>{const cx=L+cw*(j+.5);let acc=0;
+    b2+=`<text class="c-axis" x="${cx}" y="${H2-8}" text-anchor="middle">${y}</text>`;
+    const segs=ser.map(s=>({s,v:s.vals[j]})).filter(x=>x.v>1e-6);
+    segs.forEach((x,i)=>{const y1=sy(acc+x.v),y2=sy(acc),last=i===segs.length-1,h=Math.max(y2-y1,0);
+      const tip=`<b>${y}: ${esc(x.s.name)}</b><br>${fmtM(x.v,2)} · ${(100*x.v/tots[j]).toFixed(0)}% of ${fmtM(tots[j])}`;
+      b2+=last&&h>4?`<path class="v-seg" fill="${x.s.c}" d="M${cx-bw/2},${y2}v${-(h-4)}a4,4 0 0 1 4,-4h${bw-8}a4,4 0 0 1 4,4v${h-4}z" data-tip="${esc(tip)}"/>`:
+        `<rect class="v-seg" fill="${x.s.c}" x="${cx-bw/2}" y="${y1}" width="${bw}" height="${h}" data-tip="${esc(tip)}"/>`;acc+=x.v});
+    if(tots[j]>1e-6)b2+=`<text class="d-n" x="${cx}" y="${sy(tots[j])-5}" text-anchor="middle">${tots[j]>=10?tots[j].toFixed(0):tots[j].toFixed(1)}</text>`});
+  const keys=ser.map(s=>`<span class="d-key"><i style="background:${s.c}"></i>${esc(cut(s.name,40))}</span>`).join('');
+  // 3. table: groups, with their metrics
+  const pct=v=>D.tot>0?(100*v/D.tot).toFixed(0)+'%':'–';
+  const open=S.vopen||(S.vopen=new Set());
+  const rows=D.gs.map((g,i)=>`<tr class="v-g${open.has(g.name)?' on':''}" data-vg="${esc(g.name)}" title="show or hide its metrics"><td><span class="v-tog">${open.has(g.name)?'▾':'▸'}</span><i class="v-sw" style="background:${i<5?VCOL[i]:VOTHER}"></i>${esc(g.name)}</td><td class="r">${g.ms.length}</td><td class="r">${g.procs.size}</td><td class="r">${fmtM(g.run)}</td><td class="r">${fmtM(g.tot)}</td><td class="r">${fmtM(g.pv)}</td><td class="r">${pct(g.tot)}</td></tr>`+
+    (open.has(g.name)?g.ms:[]).map(m=>`<tr class="v-m" data-sel="metric:${esc(m.k.id)}"><td>${pn(m.k.process)} · ${esc(m.k.name)}</td><td class="r"></td><td class="r"></td><td class="r">${fmtM(m.k.run)}</td><td class="r">${fmtM(m.tot)}</td><td class="r">${fmtM(m.k.pv)}</td><td class="r">${pct(m.tot)}</td></tr>`).join('')).join('');
+  const tot=`<tr class="d-tot"><td>Total</td><td class="r">${D.gs.reduce((a,g)=>a+g.ms.length,0)}</td><td class="r"></td><td class="r">${fmtM(D.run)}</td><td class="r">${fmtM(D.tot)}</td><td class="r">${fmtM(D.pv)}</td><td class="r">100%</td></tr>`;
+  const y1=ys[0],yN=ys[ys.length-1];
+  box.innerHTML=`<div class="dlv val">`+
+    head(`Value generated ${y1}–${yN}, by kind of metric`,`${D.gs.length} kinds · ${fmtM(D.tot)} in total · right: yearly run rate at the horizon`)+
+    `<svg width="${W}" height="${H1}" viewBox="0 0 ${W} ${H1}" role="img" aria-label="Value by kind of metric">${b1}</svg>`+
+    head('Value per year',ser.length>5&&rest.length?'the five largest kinds, the others together':'')+`<div class="d-keys">${keys}</div>`+
+    `<svg width="${W}" height="${H2}" viewBox="0 0 ${W} ${H2}" role="img" aria-label="Value per year by kind of metric">${b2}</svg>`+
+    head('By kind of metric','click a kind to list its metrics, a metric for its detail')+
+    `<table class="tt d-tbl v-tbl"><thead><tr><th>Kind of metric / process · metric</th><th class="r">Metrics</th><th class="r">Processes</th><th class="r">Run rate / yr</th><th class="r">Value to ${yN}</th><th class="r">Discounted</th><th class="r">Share</th></tr></thead><tbody>${rows}${tot}</tbody></table></div>`;
+  q('.rm-legend').innerHTML=`<span>Value per year as in the cash flow ($M, not discounted; discounted to January ${p.valuation_year}) for the processes in scope · metrics with the same metric_group (or the same name) are summed · run rate = yearly value at the horizon, at the adoption reached</span>`}
+
 /* ---------- acceleration ---------- */
 // cost of bringing the delivery of everything in scope forward, one quarter at a time
 // (curve from R: acceleration_curve(); computed on demand, message "roadmap-accel")
@@ -261,7 +323,7 @@ function renderAccel(){
 function render(){
   if(!S.p||!root())return;const H=highlight();
   root().querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===S.view));
-  ({chrono:renderChrono,chain:renderChain,delivery:renderDelivery,accel:renderAccel}[S.view]||renderChrono)(H)}
+  ({chrono:renderChrono,chain:renderChain,delivery:renderDelivery,value:renderValue,accel:renderAccel}[S.view]||renderChrono)(H)}
 
 function setSel(sel){
   S.sel=sel;render();
@@ -274,6 +336,8 @@ if(window.Shiny)Shiny.addCustomMessageHandler('roadmap-data',msg=>{
 
 document.addEventListener('click',ev=>{
   const r=root();if(!r||!r.contains(ev.target))return;
+  const vg=ev.target.closest('[data-vg]');
+  if(vg){const o=S.vopen||(S.vopen=new Set()),k=vg.dataset.vg;o.has(k)?o.delete(k):o.add(k);render();return}
   const t=ev.target.closest('[data-sel],[data-view],.rm-clear');
   if(!t){if(ev.target.closest('.rm-viz svg')&&S.sel)setSel(null);return}
   if(t.dataset.sel){const[type,id]=t.dataset.sel.split(':');setSel(S.sel&&S.sel.type===type&&S.sel.id===id?null:{type,id});return}

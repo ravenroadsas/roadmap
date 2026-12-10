@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS metric (                -- measured outcome that crea
   value_musd    DOUBLE DEFAULT 0,                  -- annual value, current level -> M5
   value_past_musd DOUBLE,                          -- annual value, start level -> current (NULL = same rate)
   value_driver  VARCHAR NOT NULL DEFAULT 'none',
-  curve_id      VARCHAR NOT NULL REFERENCES curve(id)
+  curve_id      VARCHAR NOT NULL REFERENCES curve(id),
+  metric_group  VARCHAR                            -- metrics of the same kind, summed in the Value view
 );
 
 CREATE TABLE IF NOT EXISTS metric_milestone (      -- milestones that move a metric
@@ -71,7 +72,8 @@ CREATE TABLE IF NOT EXISTS enabler (
   capex_musd     DOUBLE DEFAULT 0,
   opex_musd_yr   DOUBLE DEFAULT 0,
   cost_basis     VARCHAR NOT NULL DEFAULT 'fixed', -- fixed | per_process
-  scalability    DOUBLE DEFAULT 0                  -- 0 rigid, 1 linear, >1 better than linear
+  scalability    DOUBLE DEFAULT 0,                 -- 0 rigid, 1 linear, >1 better than linear
+  process_exponent DOUBLE                          -- cost vs processes needing it (NULL = cost_basis rule)
 );
 
 CREATE TABLE IF NOT EXISTS milestone_enabler (     -- milestone requires enabler

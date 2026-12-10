@@ -8,6 +8,7 @@ DEFINITIONS <- list(
   c("Concept", "The level between subgroup and enabler (group \u203a subgroup \u203a concept \u203a enabler). People are planned here: FTEs entered on a concept are spread over its enablers' build time."),
   c("Foundation", "An enabler that other enablers need first. A milestone is ready only when its enablers and their foundations are live."),
   c("Cost basis", "Fixed: the enabler costs the same whatever the scope. Per process: its cost scales with the processes that need it, as (needing / served) ^ scalability."),
+  c("Process exponent", "When set, overrides the cost basis: the input cost is for the processes that need the enabler at the base targets, and a scenario pays (needing / base) ^ exponent. 0 fixed, 1 proportional (10 processes cost 10/3 of 3), above 1 each extra process costs more, below 1 an upfront investment that gets cheaper per process."),
   c("Scalability", "How an enabler responds to scale: 0 rigid, 1 linear. It sets how much faster more resources make it, and how a per-process cost shrinks with the scope.")
 )
 
