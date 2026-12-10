@@ -353,3 +353,16 @@ i.c-mat.l1{background:var(--m1)} i.c-mat.l2{background:var(--m2)} i.c-mat.l3{bac
 .v-sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:8px;vertical-align:-1px}
 .v-tbl tr.v-g{cursor:pointer} .v-tbl tr.v-g:hover td{background:var(--sel)}
 .v-tog{display:inline-block;width:14px;color:var(--muted);font-weight:400}
+
+/* frontier: investment vs NPV beside expected NPV vs uncertainty */
+.fr-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+.fr-risk .pane-h{margin-top:0}
+.fr-band{fill:var(--accent);fill-opacity:.12;stroke:none}
+.fr-nounc{margin:40px 0;max-width:420px}
+.fig-r{display:block;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+@media (max-width:1300px){.fr-pair{grid-template-columns:minmax(0,1fr)}}
+.v-rng{stroke:var(--ink2);stroke-width:1.5}
+.fr-band{fill:var(--accent);fill-opacity:.06;stroke:none}
+.fr-bline{fill:none;stroke:var(--accent);stroke-width:1;stroke-dasharray:3 3;opacity:.7}
+.fr-blab{font:500 10.5px var(--sans);fill:var(--accent)}
+.fr-key{margin:6px 0 0;max-width:1000px}

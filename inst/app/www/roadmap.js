@@ -222,25 +222,28 @@ function valueData(){
   const G={};
   mts.forEach(k=>{const v=arr(k.vals),tot=v.reduce((a,x)=>a+x,0);if(tot<=1e-9&&k.run<=1e-9)return;
     const g=G[k.group]||(G[k.group]={name:k.group,ms:[],vals:ys.map(()=>0),tot:0,run:0,pv:0,procs:new Set()});
-    g.ms.push({k,tot});v.forEach((x,i)=>g.vals[i]+=x);g.tot+=tot;g.run+=k.run;g.pv+=k.pv;g.procs.add(k.process)});
+    const lo=k.low==null?1:Math.min(k.low,1),hi=k.high==null?1:Math.max(k.high,1);
+    g.ms.push({k,tot,lo:tot*lo,hi:tot*hi});v.forEach((x,i)=>g.vals[i]+=x);g.tot+=tot;g.lo=(g.lo||0)+tot*lo;g.hi=(g.hi||0)+tot*hi;g.run+=k.run;g.pv+=k.pv;g.procs.add(k.process)});
   const gs=Object.values(G).sort((a,b)=>b.tot-a.tot);gs.forEach(g=>g.ms.sort((a,b)=>b.tot-a.tot));
-  return{ys,gs,tot:gs.reduce((a,g)=>a+g.tot,0),pv:gs.reduce((a,g)=>a+g.pv,0),run:gs.reduce((a,g)=>a+g.run,0)}}
+  return{ys,gs,unc:gs.some(g=>g.hi-g.lo>1e-6),tot:gs.reduce((a,g)=>a+g.tot,0),pv:gs.reduce((a,g)=>a+g.pv,0),run:gs.reduce((a,g)=>a+g.run,0)}}
 function renderValue(){
   const p=S.p,box=q('.rm-viz'),W=Math.max(720,box.parentElement.clientWidth),D=valueData();
   if(!D.gs.length){box.innerHTML='<p class="hint">No value in scope.</p>';q('.rm-legend').innerHTML='';return}
   const head=(t,h)=>`<div class="d-h"><span>${t}</span><span class="hint">${h}</span></div>`;
   const pn=id=>PR[id]?esc(PR[id].name):esc(id);
   const tipG=g=>`<b>${esc(g.name)}</b><br>${fmtM(g.tot)} to ${D.ys[D.ys.length-1]} · ${fmtM(g.run)} / yr at the horizon<br>`+
+    (D.unc?`P10 ${fmtM(g.lo)} · P90 ${fmtM(g.hi)}<br>`:'')+
     g.ms.slice(0,10).map(m=>`${pn(m.k.process)}: ${fmtM(m.tot)}`).join('<br>')+(g.ms.length>10?`<br>… and ${g.ms.length-10} more`:'');
   // 1. ranked bars: value to the horizon per group
-  const LW=Math.min(260,Math.max(150,W*.26)),RW=150,bh=14,rh=24,T=6,H1=T+rh*D.gs.length+4,mx=Math.max(...D.gs.map(g=>g.tot),1e-9);
+  const LW=Math.min(260,Math.max(150,W*.26)),RW=150,bh=14,rh=24,T=6,H1=T+rh*D.gs.length+4,mx=Math.max(...D.gs.map(g=>Math.max(g.tot,g.hi||0)),1e-9);
   const bx=v=>LW+(W-LW-RW)*v/mx;
   let b1='';
   D.gs.forEach((g,i)=>{const y=T+i*rh,w=Math.max(bx(g.tot)-LW,1);
     b1+=`<g class="v-row" data-tip="${esc(tipG(g))}"><rect class="v-hit" x="0" y="${y}" width="${W}" height="${rh}"/>`+
       `<text class="v-lab" x="${LW-10}" y="${y+rh/2+4}" text-anchor="end">${esc(cut(g.name,Math.floor((LW-14)/6.9)))}</text>`+
       `<path class="v-bar" d="M${LW},${y+(rh-bh)/2}h${Math.max(w-4,0)}a4,4 0 0 1 4,4v${bh-8}a4,4 0 0 1 -4,4h${-Math.max(w-4,0)}z"/>`+
-      `<text class="v-val" x="${LW+w+6}" y="${y+rh/2+4}">${fmtM(g.tot)}</text>`+
+      (D.unc&&g.hi-g.lo>1e-6?`<line class="v-rng" x1="${bx(g.lo)}" x2="${bx(g.hi)}" y1="${y+rh/2}" y2="${y+rh/2}"/><line class="v-rng" x1="${bx(g.lo)}" x2="${bx(g.lo)}" y1="${y+rh/2-4}" y2="${y+rh/2+4}"/><line class="v-rng" x1="${bx(g.hi)}" x2="${bx(g.hi)}" y1="${y+rh/2-4}" y2="${y+rh/2+4}"/>`:'')+
+      `<text class="v-val" x="${Math.max(LW+w,D.unc?bx(g.hi):0)+6}" y="${y+rh/2+4}">${fmtM(g.tot)}</text>`+
       `<text class="v-run" x="${W-4}" y="${y+rh/2+4}" text-anchor="end">${fmtM(g.run)} / yr</text></g>`});
   b1+=`<line class="v-base" x1="${LW}" x2="${LW}" y1="${T-2}" y2="${H1-2}"/>`;
   // 2. value per year, top five groups stacked + other
@@ -263,17 +266,17 @@ function renderValue(){
   // 3. table: groups, with their metrics
   const pct=v=>D.tot>0?(100*v/D.tot).toFixed(0)+'%':'–';
   const open=S.vopen||(S.vopen=new Set());
-  const rows=D.gs.map((g,i)=>`<tr class="v-g${open.has(g.name)?' on':''}" data-vg="${esc(g.name)}" title="show or hide its metrics"><td><span class="v-tog">${open.has(g.name)?'▾':'▸'}</span><i class="v-sw" style="background:${i<5?VCOL[i]:VOTHER}"></i>${esc(g.name)}</td><td class="r">${g.ms.length}</td><td class="r">${g.procs.size}</td><td class="r">${fmtM(g.run)}</td><td class="r">${fmtM(g.tot)}</td><td class="r">${fmtM(g.pv)}</td><td class="r">${pct(g.tot)}</td></tr>`+
-    (open.has(g.name)?g.ms:[]).map(m=>`<tr class="v-m" data-sel="metric:${esc(m.k.id)}"><td>${pn(m.k.process)} · ${esc(m.k.name)}</td><td class="r"></td><td class="r"></td><td class="r">${fmtM(m.k.run)}</td><td class="r">${fmtM(m.tot)}</td><td class="r">${fmtM(m.k.pv)}</td><td class="r">${pct(m.tot)}</td></tr>`).join('')).join('');
-  const tot=`<tr class="d-tot"><td>Total</td><td class="r">${D.gs.reduce((a,g)=>a+g.ms.length,0)}</td><td class="r"></td><td class="r">${fmtM(D.run)}</td><td class="r">${fmtM(D.tot)}</td><td class="r">${fmtM(D.pv)}</td><td class="r">100%</td></tr>`;
+  const rows=D.gs.map((g,i)=>`<tr class="v-g${open.has(g.name)?' on':''}" data-vg="${esc(g.name)}" title="show or hide its metrics"><td><span class="v-tog">${open.has(g.name)?'▾':'▸'}</span><i class="v-sw" style="background:${i<5?VCOL[i]:VOTHER}"></i>${esc(g.name)}</td><td class="r">${g.ms.length}</td><td class="r">${g.procs.size}</td><td class="r">${fmtM(g.run)}</td><td class="r">${fmtM(g.tot)}</td>${D.unc?`<td class="r hint">${fmtM(g.lo)} – ${fmtM(g.hi)}</td>`:''}<td class="r">${fmtM(g.pv)}</td><td class="r">${pct(g.tot)}</td></tr>`+
+    (open.has(g.name)?g.ms:[]).map(m=>`<tr class="v-m" data-sel="metric:${esc(m.k.id)}"><td>${pn(m.k.process)} · ${esc(m.k.name)}</td><td class="r"></td><td class="r"></td><td class="r">${fmtM(m.k.run)}</td><td class="r">${fmtM(m.tot)}</td>${D.unc?`<td class="r hint">${fmtM(m.lo)} – ${fmtM(m.hi)}</td>`:''}<td class="r">${fmtM(m.k.pv)}</td><td class="r">${pct(m.tot)}</td></tr>`).join('')).join('');
+  const tot=`<tr class="d-tot"><td>Total</td><td class="r">${D.gs.reduce((a,g)=>a+g.ms.length,0)}</td><td class="r"></td><td class="r">${fmtM(D.run)}</td><td class="r">${fmtM(D.tot)}</td>${D.unc?'<td class="r hint" title="kinds are partly independent: the total range is narrower than the sum; see the NPV range in the headline">–</td>':''}<td class="r">${fmtM(D.pv)}</td><td class="r">100%</td></tr>`;
   const y1=ys[0],yN=ys[ys.length-1];
   box.innerHTML=`<div class="dlv val">`+
-    head(`Value generated ${y1}–${yN}, by kind of metric`,`${D.gs.length} kinds · ${fmtM(D.tot)} in total · right: yearly run rate at the horizon`)+
+    head(`Value generated ${y1}–${yN}, by kind of metric`,`${D.gs.length} kinds · ${fmtM(D.tot)} in total${D.unc?' · whiskers = P10–P90':''} · right: yearly run rate at the horizon`)+
     `<svg width="${W}" height="${H1}" viewBox="0 0 ${W} ${H1}" role="img" aria-label="Value by kind of metric">${b1}</svg>`+
     head('Value per year',ser.length>5&&rest.length?'the five largest kinds, the others together':'')+`<div class="d-keys">${keys}</div>`+
     `<svg width="${W}" height="${H2}" viewBox="0 0 ${W} ${H2}" role="img" aria-label="Value per year by kind of metric">${b2}</svg>`+
     head('By kind of metric','click a kind to list its metrics, a metric for its detail')+
-    `<table class="tt d-tbl v-tbl"><thead><tr><th>Kind of metric / process · metric</th><th class="r">Metrics</th><th class="r">Processes</th><th class="r">Run rate / yr</th><th class="r">Value to ${yN}</th><th class="r">Discounted</th><th class="r">Share</th></tr></thead><tbody>${rows}${tot}</tbody></table></div>`;
+    `<table class="tt d-tbl v-tbl"><thead><tr><th>Kind of metric / process · metric</th><th class="r">Metrics</th><th class="r">Processes</th><th class="r">Run rate / yr</th><th class="r">Value to ${yN}</th>${D.unc?'<th class="r" title="P10–P90 of the value to the horizon; metrics of the same kind move together">P10–P90</th>':''}<th class="r">Discounted</th><th class="r">Share</th></tr></thead><tbody>${rows}${tot}</tbody></table></div>`;
   q('.rm-legend').innerHTML=`<span>Value per year as in the cash flow ($M, not discounted; discounted to January ${p.valuation_year}) for the processes in scope · metrics with the same metric_group (or the same name) are summed · run rate = yearly value at the horizon, at the adoption reached</span>`}
 
 /* ---------- acceleration ---------- */

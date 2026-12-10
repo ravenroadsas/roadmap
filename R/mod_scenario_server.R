@@ -15,7 +15,7 @@ mod_scenario_server <- function(id, data, graph, cfg_table, apply = NULL) {
     targets <- reactive({
       stats::setNames(vapply(seq_len(nrow(p)), function(i) as.integer(input[[paste0("t_", i)]] %||% p$target_level[i]), 0L), p$id)
     }) |> shiny::debounce(150)
-    levers <- cfg_table$key[cfg_table$in_sensitivity & cfg_table$key != "resource_multiplier"]
+    levers <- cfg_table$key[lever_rows(cfg_table)]
     for (k in levers) local({
       kk <- k
       r <- cfg_table[cfg_table$key == kk, ]

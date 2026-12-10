@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS metric (                -- measured outcome that crea
   value_past_musd DOUBLE,                          -- annual value, start level -> current (NULL = same rate)
   value_driver  VARCHAR NOT NULL DEFAULT 'none',
   curve_id      VARCHAR NOT NULL REFERENCES curve(id),
+  value_low     DOUBLE,                            -- P10 of the value, share of the estimate
+  value_high    DOUBLE,                            -- P90
   metric_group  VARCHAR                            -- metrics of the same kind, summed in the Value view
 );
 

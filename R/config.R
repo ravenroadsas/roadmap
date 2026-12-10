@@ -99,3 +99,10 @@ config_clean <- function(cfg, source = "config") {
 config_values <- function(cfg, which = "value") {
   stats::setNames(as.list(cfg[[which]]), cfg$key)
 }
+
+#' Rows of the config shown as Scenario sliders: the in_sensitivity ones, and
+#' always the target realisation (the overall achievement of the values).
+#' Extra resources have their own control under Acceleration.
+lever_rows <- function(cfg_table) {
+  (cfg_table$in_sensitivity | cfg_table$key == "realization") & cfg_table$key != "resource_multiplier"
+}

@@ -16,7 +16,7 @@ maturity_input <- function(ns, i, pr) {
 mod_scenario_ui <- function(id, cfg_table, data) {
   ns <- NS(id)
   p <- data$process
-  lev <- cfg_table[cfg_table$in_sensitivity & cfg_table$key != "resource_multiplier", ]
+  lev <- cfg_table[lever_rows(cfg_table), ]
   slider <- function(r) tags$div(class = "lever",
     tags$div(class = "lever-h", tags$span(r$label), tags$span(class = "lever-v", shiny::textOutput(ns(paste0("v_", r$key)), inline = TRUE))),
     shiny::sliderInput(ns(r$key), NULL, min = r$min, max = r$max, value = r$value, step = r$step,

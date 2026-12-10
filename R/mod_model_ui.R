@@ -9,6 +9,8 @@ DEFINITIONS <- list(
   c("Foundation", "An enabler that other enablers need first. A milestone is ready only when its enablers and their foundations are live."),
   c("Cost basis", "Fixed: the enabler costs the same whatever the scope. Per process: its cost scales with the processes that need it, as (needing / served) ^ scalability."),
   c("Process exponent", "When set, overrides the cost basis: the input cost is for the processes that need the enabler at the base targets, and a scenario pays (needing / base) ^ exponent. 0 fixed, 1 proportional (10 processes cost 10/3 of 3), above 1 each extra process costs more, below 1 an upfront investment that gets cheaper per process."),
+  c("Uncertainty", "Each metric has a range, value_low and value_high: the P10 and P90 of its value as a share of the estimate (the estimate is the P50). Ranges sit on metrics, not processes, because a process mixes production and people value, which are uncertain for different reasons. Metrics of the same kind move together; kinds are correlated by value_correlation; costs have one range (cost_low, cost_high). The NPV gets a P10, P90 and expected value; the Frontier plots expected NPV against the P10\u2013P90 spread."),
+  c("Target realisation", "The share of every target value actually achieved (a Scenario slider). It scales all value; the uncertainty ranges sit around the realised value."),
   c("Scalability", "How an enabler responds to scale: 0 rigid, 1 linear. It sets how much faster more resources make it, and how a per-process cost shrinks with the scope.")
 )
 

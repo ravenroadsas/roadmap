@@ -41,6 +41,8 @@ frontier_evaluator <- function(data, graph, cfg, base = cfg) {
   full <- parts$capex + parts$people + parts$opex
   e_tot <- rowSums(full)
   e_npv <- as.vector(full %*% disc)
+  fut <- disc * (years >= my$valuation_year)                  # uncertain: from the valuation year on
+  e_npvf <- as.vector(full %*% fut)
 
   # cost: lowest milestone level per (enabler, process) that needs the enabler
   ms <- data$milestone
@@ -63,20 +65,22 @@ frontier_evaluator <- function(data, graph, cfg, base = cfg) {
   procs <- lapply(mt$id, function(k) unique(ms$process_id[ms$id %in% graph$metric_ms[[k]]]))
   memo <- new.env(parent = emptyenv())
   for (i in seq_len(nrow(mt))) assign(mt$id[i], list(
-    key = character(0), tab = matrix(numeric(0), 0, 2),
-    direct = if (length(procs[[i]]) <= 8) matrix(NA_real_, 5^length(procs[[i]]), 2)), envir = memo)
+    key = character(0), tab = matrix(numeric(0), 0, 3),
+    direct = if (length(procs[[i]]) <= 8) matrix(NA_real_, 5^length(procs[[i]]), 3)), envir = memo)
   metric_rows <- function(i, sub) t(apply(sub, 1, function(row) {
     tg <- stats::setNames(p$target_level, p$id)
     tg[procs[[i]]] <- row
     ins <- milestones_in_scope(data, tg)
     st <- metric_steps(utils::modifyList(data, list(metric = mt[i, , drop = FALSE])), graph, ready, ins, my$since)
     v <- value_profile(mt[i, , drop = FALSE], st, cfg, base, years)
-    c(sum(v), sum(v * disc))
+    c(sum(v), sum(v * disc), sum(v * fut))
   }))
+  up <- uncertainty_params(mt, cfg)
 
   function(grid) {
     n <- nrow(grid)
-    cost <- numeric(n); cost_npv <- numeric(n)
+    cost <- numeric(n); cost_npv <- numeric(n); cost_pvf <- numeric(n)
+    shift <- numeric(n); S <- matrix(0, n, max(1, up$n_groups))
     for (j in seq_along(ids)) {
       served <- which(is.finite(minlev[j, ]))
       if (!length(served)) next
@@ -85,6 +89,7 @@ frontier_evaluator <- function(data, graph, cfg, base = cfg) {
       f <- process_factor(k, N0[j], ref0[j], en[j, , drop = FALSE])
       cost <- cost + f * e_tot[[ids[j]]]
       cost_npv <- cost_npv + f * e_npv[j]
+      cost_pvf <- cost_pvf + f * e_npvf[j]
     }
     value <- numeric(n); value_npv <- numeric(n)
     for (i in seq_len(nrow(mt))) {
@@ -102,6 +107,8 @@ frontier_evaluator <- function(data, graph, cfg, base = cfg) {
         }
         value <- value + m$direct[k, 1]
         value_npv <- value_npv + m$direct[k, 2]
+        shift <- shift + m$direct[k, 3] * up$shift[i]
+        S[, up$group[i]] <- S[, up$group[i]] + m$direct[k, 3] * up$sd[i]
         next
       }
       new <- !duplicated(key_all) & !(key_all %in% m$key)
@@ -113,9 +120,13 @@ frontier_evaluator <- function(data, graph, cfg, base = cfg) {
       k <- match(key_all, m$key)
       value <- value + m$tab[k, 1]
       value_npv <- value_npv + m$tab[k, 2]
+      shift <- shift + m$tab[k, 3] * up$shift[i]
+      S[, up$group[i]] <- S[, up$group[i]] + m$tab[k, 3] * up$sd[i]
     }
-    data.frame(investment = cost, value = value, npv = value_npv - cost_npv,
-               roi = ifelse(cost > 0, (value - cost) / cost, NA_real_))
+    npv <- value_npv - cost_npv
+    cbind(data.frame(investment = cost, value = value, npv = npv,
+                     roi = ifelse(cost > 0, (value - cost) / cost, NA_real_)),
+          npv_range(npv, shift, S, cost_pvf, up))
   }
 }
 
@@ -210,14 +221,14 @@ frontier_enumerate <- function(data, graph, cfg, base = cfg, max_combos = 5e5, n
   if (sampled) {
     # columns kept as plain vectors while searching: appending data frames is slow
     chunks <- list(pts)
-    cur <- list(investment = pts$investment, npv = pts$npv, roi = pts$roi)
+    cur <- list(investment = pts$investment, npv = pts$npv, roi = pts$roi, risk = pts$risk, npv_mean = pts$npv_mean)
     done <- logical(nrow(grid))
     # adding points can only push others off the frontier, so each round looks
     # at the current frontier plus the new points, not at every point again
-    sub_rows <- function(rows, y) rows[frontier_rows(lapply(cur, `[`, rows), y)]
-    f_npv <- frontier_rows(cur); f_roi <- frontier_rows(cur, "roi")
+    sub_rows <- function(rows, y, x = "investment") rows[frontier_rows(lapply(cur, `[`, rows), y, x)]
+    f_npv <- frontier_rows(cur); f_roi <- frontier_rows(cur, "roi"); f_risk <- frontier_rows(cur, "npv_mean", "risk")
     for (r in seq_len(max_rounds)) {
-      seeds <- union(f_npv, f_roi)
+      seeds <- union(union(f_npv, f_roi), f_risk)
       seeds <- seeds[!done[seeds]]
       if (!length(seeds)) break
       done[seeds] <- TRUE
@@ -234,6 +245,7 @@ frontier_enumerate <- function(data, graph, cfg, base = cfg, max_combos = 5e5, n
       for (k in names(cur)) cur[[k]] <- c(cur[[k]], e[[k]])
       done <- c(done, logical(nrow(nb)))
       f_npv <- sub_rows(c(f_npv, added), "npv"); f_roi <- sub_rows(c(f_roi, added), "roi")
+      f_risk <- sub_rows(c(f_risk, added), "npv_mean", "risk")
     }
     pts <- do.call(rbind, chunks)
   }
@@ -241,6 +253,7 @@ frontier_enumerate <- function(data, graph, cfg, base = cfg, max_combos = 5e5, n
   pts <- cbind(idx = seq_len(nrow(grid)), pts, cloud = src %in% c("all", "sample"), src = src)
   rownames(pts) <- NULL; rownames(grid) <- NULL
   list(points = pts, targets = grid, keys = keys, frontier = frontier_rows(pts), frontier_roi = frontier_rows(pts, "roi"),
+       frontier_risk = frontier_rows(pts, "npv_mean", "risk"), uncertain = any(pts$risk > 1e-9),
        n = nrow(grid), n_total = n_total, sampled = sampled, eval = ev, opts = opts,
        base = match_targets(grid, stats::setNames(p$target_level, p$id), keys))
 }
@@ -257,6 +270,7 @@ frontier_add <- function(fr, targets) {
   fr$points <- rbind(fr$points, cbind(idx = fr$n, fr$eval(row), cloud = FALSE, src = "scenario"))
   fr$frontier <- frontier_rows(fr$points)
   fr$frontier_roi <- frontier_rows(fr$points, "roi")
+  fr$frontier_risk <- frontier_rows(fr$points, "npv_mean", "risk")
   fr
 }
 
@@ -278,16 +292,19 @@ frontier_refs <- function(fr, process, levels = 3:5) {
 #'
 #' * NPV: the highest NPV for the investment. A combination is kept when no
 #'   cheaper (or equally cheap) combination has a higher NPV.
+#' * Expected NPV vs uncertainty (y = "npv_mean", x = "risk"): the highest
+#'   expected NPV for its P10-P90 spread (no less uncertain combination earns more).
 #' * ROI: the highest ROI for investing at least that much. The cheapest
 #'   portfolios always have the best ratio, so the useful question is how
 #'   much return is diluted as the programme grows: a combination is kept
 #'   when no larger (or equal) investment has a higher ROI.
 #' Combinations with no y (ROI with no investment) are left out.
 #' @return row indices, by increasing investment.
-frontier_rows <- function(pts, y = "npv") {
+frontier_rows <- function(pts, y = "npv", x = "investment") {
   v <- pts[[y]]
-  up <- y == "npv"
-  o <- if (up) order(pts$investment, -v) else order(-pts$investment, -v)
+  if (is.null(v)) return(integer(0))
+  up <- y != "roi"
+  o <- if (up) order(pts[[x]], -v) else order(-pts[[x]], -v)
   o <- o[!is.na(v[o])]
   vo <- v[o]
   prev <- c(-Inf, utils::head(cummax(vo), -1))       # best y among the cheaper (or larger) ones
@@ -305,19 +322,26 @@ match_targets <- function(grid, targets, keys = row_keys(grid)) {
 #' @param y "npv" or "roi". With ROI, portfolios under 5% of the largest
 #'   investment can have huge ratios: the axis is scaled on the others and
 #'   those sit on the top edge, labelled with their value.
-frontier_chart <- function(fr, scen_row = NA, pick = NA, y = c("npv", "roi"), W = 820, H = 420) {
-  y <- match.arg(y)
+#' @param x "investment" or "risk" (P10-P90 spread of the NPV; then y is the
+#'   expected NPV and the line is the risk frontier).
+#' @param band draw the P10-P90 range of the frontier portfolios (NPV only).
+frontier_chart <- function(fr, scen_row = NA, pick = NA, y = c("npv", "roi", "npv_mean"), W = 820, H = 420,
+                           x = c("investment", "risk"), band = FALSE) {
+  y <- match.arg(y); x <- match.arg(x)
   pts <- fr$points
-  front <- if (y == "npv") fr$frontier else fr$frontier_roi
+  front <- if (x == "risk") fr$frontier_risk else if (y == "npv") fr$frontier else fr$frontier_roi
+  xv <- pts[[x]]
   yv <- pts[[y]]
+  band <- band && y == "npv" && isTRUE(fr$uncertain)
   if (y == "roi") yv <- yv * 100
   ok <- !is.na(yv)
   cloud <- ok & (if (is.null(pts$cloud)) TRUE else pts$cloud)
   L <- 64; R <- 24; T <- 22; B <- 40
-  xlo <- 0; xhi <- max(pts$investment) * 1.04
+  xlo <- 0; xhi <- max(xv, 1e-9) * 1.04
   ylo <- min(0, yv[ok]); yhi <- max(yv[ok], 0)
+  if (band) { ylo <- min(ylo, pts$npv_p10[front]); yhi <- max(yhi, pts$npv_p90[front]) }
   # very small portfolios can have huge ratios; scale the axis on the rest and clip them at the top
-  big <- ok & pts$investment >= 0.05 * max(pts$investment)
+  big <- ok & xv >= 0.05 * max(xv)
   cap <- if (any(big)) max(yv[big]) else yhi
   clipped <- y == "roi" && yhi > 1.3 * max(cap, 1)
   if (clipped) yhi <- 1.12 * max(cap, 1)
@@ -331,59 +355,73 @@ frontier_chart <- function(fr, scen_row = NA, pick = NA, y = c("npv", "roi"), W 
     L, W - R, sy(t), sy(t), L - 8, sy(t) + 3.5, ylab(t)))
   for (t in nice_ticks(xlo, xhi, 6)) o <- c(o, sprintf('<text class="ch-ax" x="%.1f" y="%d" text-anchor="middle">%s</text>', sx(t), H - B + 18, formatC(t, format = "f", digits = 0)))
   o <- c(o, sprintf('<line class="ch-zero" x1="%d" x2="%d" y1="%.1f" y2="%.1f"/>', L, W - R, sy(0), sy(0)),
-         sprintf('<text class="ch-ax ttl" x="%d" y="%d" text-anchor="end">Investment to horizon, $M</text>', W - R, H - 4),
+         sprintf('<text class="ch-ax ttl" x="%d" y="%d" text-anchor="end">%s</text>', W - R, H - 4,
+                 if (x == "risk") "Uncertainty: P10\u2013P90 spread of the NPV, $M" else "Investment to horizon, $M"),
          sprintf('<text class="ch-ax ttl" x="%d" y="%d" text-anchor="start">%s</text>', L - 40, 10,
-                 if (y == "roi") paste0("ROI, %", if (clipped) " (top clipped)" else "") else "NPV, $M"))
+                 if (y == "roi") paste0("ROI, %", if (clipped) " (top clipped)" else "") else if (y == "npv_mean") "Expected NPV, $M" else "NPV, $M"))
   # density: one square per occupied cell. The representative sample (or every
   # combination) in blue; behind it, in grey, the combinations found by the
   # frontier search, which fill the space between the sample and the frontier.
   layer <- function(rows, cls, lo, hi) {
     if (!any(rows)) return(character(0))
-    cx <- floor((sx(pts$investment[rows]) - L) / 6); cy <- floor((sy(yv[rows]) - T) / 6)
+    cx <- floor((sx(xv[rows]) - L) / 6); cy <- floor((sy(yv[rows]) - T) / 6)
     cell <- table(paste(cx, cy))
     xy <- do.call(rbind, strsplit(names(cell), " "))
     a <- pmin(1, lo + hi * log1p(as.vector(cell)) / log1p(max(cell)))
     sprintf('<rect class="%s" x="%d" y="%d" width="5" height="5" fill-opacity="%.2f"/>',
             cls, L + 6 * as.integer(xy[, 1]), T + 6 * as.integer(xy[, 2]), a)
   }
+  if (band && length(front) > 1) {
+    fb <- pts[front, ]; bx <- sx(xv[front])
+    o <- c(o, sprintf('<path class="fr-band" d="M%s L%s Z"/>',
+      paste(sprintf("%.1f,%.1f", bx, sy(fb$npv_p90)), collapse = " L"),
+      paste(rev(sprintf("%.1f,%.1f", bx, sy(fb$npv_p10))), collapse = " L")),
+      sprintf('<path class="fr-bline" d="M%s"/>', paste(sprintf("%.1f,%.1f", bx, sy(fb$npv_p90)), collapse = " L")),
+      sprintf('<path class="fr-bline" d="M%s"/>', paste(sprintf("%.1f,%.1f", bx, sy(fb$npv_p10)), collapse = " L")),
+      sprintf('<text class="fr-blab" x="%.1f" y="%.1f" text-anchor="end">P90</text><text class="fr-blab" x="%.1f" y="%.1f" text-anchor="end">P10</text>',
+              utils::tail(bx, 1) - 4, sy(utils::tail(fb$npv_p90, 1)) - 5, utils::tail(bx, 1) - 4, sy(utils::tail(fb$npv_p10, 1)) + 13))
+  }
   src <- if (is.null(pts$src)) rep("all", nrow(pts)) else pts$src
   o <- c(o, layer(ok & src %in% c("search", "anchor"), "fr-cell srch", 0.35, 0.45), layer(cloud, "fr-cell", 0.25, 0.75))
   f <- pts[front, ]
   fy <- yv[front]
+  fx <- xv[front]
   o <- c(o, sprintf('<path class="fr-line" d="%s"/>', paste0(ifelse(seq_len(nrow(f)) == 1, "M", "L"),
-                                                           sprintf("%.1f,%.1f", sx(f$investment), sy(fy)), collapse = "")))
+                                                           sprintf("%.1f,%.1f", sx(fx), sy(fy)), collapse = "")))
   lv <- function(i) paste(sprintf("%s %s", colnames(fr$targets), lvl(fr$targets[i, ])), collapse = " \u00b7 ")
-  tip <- function(i, title) htmltools::htmlEscape(sprintf("<b>%s</b><br>Investment %s \u00b7 NPV %s \u00b7 ROI %s<br>%s", title,
-    fmt_musd(pts$investment[i], 0), fmt_musd(pts$npv[i], 0), fmt_pct(pts$roi[i]), lv(i)), attribute = TRUE)
+  rng <- function(i) if (isTRUE(fr$uncertain)) sprintf("<br>NPV P10 %s \u00b7 P90 %s \u00b7 expected %s",
+    fmt_musd(pts$npv_p10[i], 0), fmt_musd(pts$npv_p90[i], 0), fmt_musd(pts$npv_mean[i], 0)) else ""
+  tip <- function(i, title) htmltools::htmlEscape(sprintf("<b>%s</b><br>Investment %s \u00b7 NPV %s \u00b7 ROI %s%s<br>%s", title,
+    fmt_musd(pts$investment[i], 0), fmt_musd(pts$npv[i], 0), fmt_pct(pts$roi[i]), rng(i), lv(i)), attribute = TRUE)
   best <- f$idx[which.max(fy)]
-  best_lbl <- if (y == "roi") "Highest ROI" else "Highest NPV"
+  best_lbl <- if (y == "roi") "Highest ROI" else if (y == "npv_mean") "Highest expected NPV" else "Highest NPV"
   for (j in seq_len(nrow(f))) {
     i <- f$idx[j]
     top <- clipped && fy[j] > yhi
     o <- c(o, sprintf('<circle class="fr-pt%s%s%s" cx="%.1f" cy="%.1f" r="%s" data-pick="%d" data-tip="%s"/>',
       if (identical(i, pick)) " sel" else "", if (i == best) " best" else "", if (top) " clip" else "",
-      sx(pts$investment[i]), sy(fy[j]),
+      sx(xv[i]), sy(fy[j]),
       if (i == best || identical(i, pick)) "6" else "4.5", i, tip(i, if (i == best) best_lbl else sprintf("Frontier portfolio %d", j))),
-      if (top) sprintf('<text class="fr-clip" x="%.1f" y="%.1f">%s \u2191</text>', sx(pts$investment[i]) + 9, sy(fy[j]) + 12, ylab(fy[j])))
+      if (top) sprintf('<text class="fr-clip" x="%.1f" y="%.1f">%s \u2191</text>', sx(xv[i]) + 9, sy(fy[j]) + 12, ylab(fy[j])))
   }
   # label placement: base/scenario labels go right and reference labels left, unless that runs into a neighbouring marker
   near <- function(i, js, dx) { js <- unlist(js); js <- js[!is.na(js) & !is.na(yv[js]) & js != i]
-    any(abs(sy(yv[js]) - sy(yv[i])) < 16 & (sx(pts$investment[js]) - sx(pts$investment[i])) * sign(dx) > 0 &
-        abs(sx(pts$investment[js]) - sx(pts$investment[i])) < abs(dx)) }
+    any(abs(sy(yv[js]) - sy(yv[i])) < 16 & (sx(xv[js]) - sx(xv[i])) * sign(dx) > 0 &
+        abs(sx(xv[js]) - sx(xv[i])) < abs(dx)) }
   marks <- c(fr$base, scen_row)
   mark <- function(i, cls, label) { if (is.na(i) || is.na(yv[i])) return("")
     left <- near(i, fr$refs, 90)
     sprintf('<g class="%s" data-pick="%d" data-tip="%s"><path d="M%.1f,%.1fl7,7l-7,7l-7,-7z"/><text x="%.1f" y="%.1f"%s>%s</text></g>',
-      cls, i, tip(i, label), sx(pts$investment[i]), sy(yv[i]) - 7, sx(pts$investment[i]) + if (left) -10 else 10, sy(yv[i]) + 4,
+      cls, i, tip(i, label), sx(xv[i]), sy(yv[i]) - 7, sx(xv[i]) + if (left) -10 else 10, sy(yv[i]) + 4,
       if (left) ' text-anchor="end"' else "", label) }
   # references (all at M3 / M4 / M5): hollow squares, labelled on the left
   ref <- function(i, label) { if (is.na(i) || is.na(yv[i])) return("")
     right <- near(i, marks, -60)
     sprintf('<g class="fr-mk ref" data-pick="%d" data-tip="%s"><rect x="%.1f" y="%.1f" width="10" height="10"/><text x="%.1f" y="%.1f" text-anchor="%s">%s</text></g>',
-      i, tip(i, label), sx(pts$investment[i]) - 5, sy(yv[i]) - 5, sx(pts$investment[i]) + if (right) 9 else -9, sy(yv[i]) + 4,
+      i, tip(i, label), sx(xv[i]) - 5, sy(yv[i]) - 5, sx(xv[i]) + if (right) 9 else -9, sy(yv[i]) + 4,
       if (right) "start" else "end", label) }
   o <- c(o, vapply(names(fr$refs), function(k) ref(fr$refs[[k]], k), ""),
          mark(fr$base, "fr-mk base", "Base"), if (!identical(scen_row, fr$base)) mark(scen_row, "fr-mk scen", "Scenario"))
-  htmltools::HTML(sprintf('<svg class="chart frontier" viewBox="0 0 %d %d" role="img" aria-label="Efficient frontier">%s</svg>',
-                          W, H, paste(o, collapse = "")))
+  htmltools::HTML(sprintf('<svg class="chart frontier%s" viewBox="0 0 %d %d" role="img" aria-label="%s">%s</svg>',
+                          if (x == "risk") " risk" else "", W, H, if (x == "risk") "Expected NPV against uncertainty" else "Efficient frontier", paste(o, collapse = "")))
 }

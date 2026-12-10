@@ -93,10 +93,12 @@ cashflow_workbook <- function(path, data, model, base = model$cfg, label = "Scen
   cash_out$row <- c(rep("year", length(yrs)), "TOTAL")
   cash_out <- cash_out[, c("row", setdiff(names(cash_out), "row"))]
 
+  u <- model_uncertainty(data, model)
   about <- data.frame(item = c(
       "Scenario", "Exported", "Currency", "Investment (cost to horizon)", "Value to horizon", "Net present value",
       "ROI", "Payback year", "Discount rate", "Discounting", "Basis", "Horizon",
-      "Value formula", "Value step", "Cost formula", "People cost", "Scope"),
+      "Value formula", "Value step", "Cost formula", "People cost", "Scope",
+      "NPV expected", "NPV P10", "NPV P90", "Uncertainty"),
     value = c(
       label, format(Sys.time(), "%Y-%m-%d %H:%M"), "$M, nominal",
       sprintf("%.3f", p$total_cost), sprintf("%.3f", p$total_value), sprintf("%.3f", p$npv),
@@ -109,7 +111,9 @@ cashflow_workbook <- function(path, data, model, base = model$cfg, label = "Scen
       "step share = (curve(level) - curve(previous level)) / (curve(M5) - curve(current level)); ramp = linear from the step date over adoption_years, averaged over the four quarters of the year",
       "enabler cost per year = (capex over the build + people during the build + opex from go-live) x cost_multiplier x scope factor; see Cost_by_enabler, Cost_by_year",
       "internal FTE x fte_cost + SME FTE x fte_cost x sme_cost_factor + partner FTE x fte_cost x (1 + partner_premium), $k/yr / 1000, x resource multiplier",
-      "milestones at or below each process's target level are in scope; enablers needed by them (with foundations) are costed; enablers with a process_exponent p scaled by (processes needing / needing at base targets) ^ p; otherwise per-process enablers by (processes needing / served) ^ scalability"),
+      "milestones at or below each process's target level are in scope; enablers needed by them (with foundations) are costed; enablers with a process_exponent p scaled by (processes needing / needing at base targets) ^ p; otherwise per-process enablers by (processes needing / served) ^ scalability",
+      sprintf("%.3f", u$npv_mean), sprintf("%.3f", u$npv_p10), sprintf("%.3f", u$npv_p90),
+      "each metric's value: two-piece normal, median = estimate, P10/P90 = value_low/value_high x estimate; same metric_group fully correlated, other groups correlated by value_correlation; every cost: cost_low/cost_high, independent; cash flows from the valuation year; NPV P10/P90 = mean -/+ 1.2816 sd"),
     stringsAsFactors = FALSE)
 
   ct <- data.frame(key = names(cfg), scenario = vapply(cfg, function(x) as.numeric(x)[1], 0),

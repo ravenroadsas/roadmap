@@ -77,6 +77,7 @@ viz_payload <- function(data, model, query = "", ns_prefix = "") {
       measure = measure, now = now, reached = unname(model$metric_level[mt$id]),
       impact = round(unname(model$impact[mt$id]), 3), run = round(unname(model$run_rate[mt$id]), 2),
       group = metric_groups(mt),
+      low = if (is.null(mt$value_low)) NA_real_ else mt$value_low, high = if (is.null(mt$value_high)) NA_real_ else mt$value_high,
       vals = I(lapply(mt$id, function(k) round(unname(model$value[k, ]), 3))),
       pv = round(as.vector(model$value[mt$id, , drop = FALSE] %*% model$discount), 3),
       show = mt$id %in% shown_mt, stringsAsFactors = FALSE),
