@@ -318,6 +318,17 @@ match_targets <- function(grid, targets, keys = row_keys(grid)) {
   match(row_keys(matrix(as.integer(targets[colnames(grid)]), 1)), keys)
 }
 
+#' One vertical range for the NPV chart (with its P10-P90 band) and the
+#' expected NPV vs uncertainty chart, so the two read on the same scale
+frontier_ylim <- function(fr) {
+  pts <- fr$points
+  v <- c(0, pts$npv, pts$npv_mean)
+  if (isTRUE(fr$uncertain)) v <- c(v, pts$npv_p10[fr$frontier], pts$npv_p90[fr$frontier])
+  lo <- min(v, na.rm = TRUE); hi <- max(v, na.rm = TRUE)
+  pad <- max(hi - lo, 10) * 0.06
+  c(lo - pad, hi + pad)
+}
+
 #' Investment vs NPV (or ROI): every combination or the sample (as density), the frontier, base and scenario
 #' @param y "npv" or "roi". With ROI, portfolios under 5% of the largest
 #'   investment can have huge ratios: the axis is scaled on the others and
@@ -325,8 +336,9 @@ match_targets <- function(grid, targets, keys = row_keys(grid)) {
 #' @param x "investment" or "risk" (P10-P90 spread of the NPV; then y is the
 #'   expected NPV and the line is the risk frontier).
 #' @param band draw the P10-P90 range of the frontier portfolios (NPV only).
+#' @param ylim fixed vertical range (e.g. shared by two charts; frontier_ylim()).
 frontier_chart <- function(fr, scen_row = NA, pick = NA, y = c("npv", "roi", "npv_mean"), W = 820, H = 420,
-                           x = c("investment", "risk"), band = FALSE) {
+                           x = c("investment", "risk"), band = FALSE, ylim = NULL) {
   y <- match.arg(y); x <- match.arg(x)
   pts <- fr$points
   front <- if (x == "risk") fr$frontier_risk else if (y == "npv") fr$frontier else fr$frontier_roi
@@ -347,6 +359,7 @@ frontier_chart <- function(fr, scen_row = NA, pick = NA, y = c("npv", "roi", "np
   if (clipped) yhi <- 1.12 * max(cap, 1)
   pad <- (yhi - ylo) * 0.06; ylo <- ylo - pad; yhi <- yhi + if (clipped) 0 else pad
   if (yhi - ylo < 1e-9) yhi <- ylo + 10
+  if (!is.null(ylim) && y != "roi") { ylo <- ylim[1]; yhi <- ylim[2]; clipped <- FALSE }
   sx <- function(v) L + (v - xlo) / (xhi - xlo) * (W - L - R)
   sy <- function(v) T + (yhi - pmin(v, yhi)) / (yhi - ylo) * (H - T - B)
   ylab <- function(t) if (y == "roi") paste0(formatC(t, format = "f", digits = 0), "%") else formatC(t, format = "f", digits = 0)
@@ -371,6 +384,8 @@ frontier_chart <- function(fr, scen_row = NA, pick = NA, y = c("npv", "roi", "np
     sprintf('<rect class="%s" x="%d" y="%d" width="5" height="5" fill-opacity="%.2f"/>',
             cls, L + 6 * as.integer(xy[, 1]), T + 6 * as.integer(xy[, 2]), a)
   }
+  src <- if (is.null(pts$src)) rep("all", nrow(pts)) else pts$src
+  o <- c(o, layer(ok & src %in% c("search", "anchor"), "fr-cell srch", 0.35, 0.45), layer(cloud, "fr-cell", 0.25, 0.75))
   if (band && length(front) > 1) {
     fb <- pts[front, ]; bx <- sx(xv[front])
     o <- c(o, sprintf('<path class="fr-band" d="M%s L%s Z"/>',
@@ -381,8 +396,6 @@ frontier_chart <- function(fr, scen_row = NA, pick = NA, y = c("npv", "roi", "np
       sprintf('<text class="fr-blab" x="%.1f" y="%.1f" text-anchor="end">P90</text><text class="fr-blab" x="%.1f" y="%.1f" text-anchor="end">P10</text>',
               utils::tail(bx, 1) - 4, sy(utils::tail(fb$npv_p90, 1)) - 5, utils::tail(bx, 1) - 4, sy(utils::tail(fb$npv_p10, 1)) + 13))
   }
-  src <- if (is.null(pts$src)) rep("all", nrow(pts)) else pts$src
-  o <- c(o, layer(ok & src %in% c("search", "anchor"), "fr-cell srch", 0.35, 0.45), layer(cloud, "fr-cell", 0.25, 0.75))
   f <- pts[front, ]
   fy <- yv[front]
   fx <- xv[front]

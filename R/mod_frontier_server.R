@@ -41,12 +41,14 @@ mod_frontier_server <- function(id, data, graph, scenario, apply, goto) {
         tags$div(class = "fig-note", "Levers from the Scenario view \u00b7 plan resources \u00b7 horizon ", scenario()$cfg$horizon_end,
           if (!is.na(scenario()$cap %||% NA)) " \u00b7 no budget cap (the Scenario view's cap applies to its own targets only)"))
     })
-    output$chart <- shiny::renderUI(frontier_chart(fr(), scen_row(), pick(), axis(), W = 560, H = 440, band = TRUE))
+    output$chart <- shiny::renderUI(frontier_chart(fr(), scen_row(), pick(), axis(), W = 560, H = 440, band = TRUE,
+                                                   ylim = frontier_ylim(fr())))
     output$risk <- shiny::renderUI({
       f <- fr()
       if (!isTRUE(f$uncertain)) return(tags$p(class = "hint fr-nounc",
         "No uncertainty in the input. Give metrics a range (value_low, value_high: P10 and P90 as a share of the estimate) and the config a cost range (cost_low, cost_high)."))
-      frontier_chart(f, scen_row(), pick(), "npv_mean", W = 560, H = 440, x = "risk")
+      frontier_chart(f, scen_row(), pick(), "npv_mean", W = 560, H = 440, x = "risk",
+                     ylim = if (axis() == "npv") frontier_ylim(f))
     })
 
     output$pick_ui <- shiny::renderUI({
