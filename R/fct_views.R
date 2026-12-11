@@ -23,6 +23,23 @@ headline <- function(data, model, compare = NULL, note = NULL) {
     fig("Net present value", fmt_musd(p$npv, 0), tagList(paste0(fmt_pct(model$cfg$discount_rate), " \u00b7 ", basis_label(model)),
         if (isTRUE(attr(u, "any"))) tags$span(class = "fig-r", sprintf("P90 %s \u00b7 P10 %s \u00b7 expected %s",
           fmt_musd(u$npv_p90, 0), fmt_musd(u$npv_p10, 0), fmt_musd(u$npv_mean, 0)))), delta(p$npv, compare$npv)),
+    fig("NPV / investment", if (p$total_cost > 0) sprintf("%.1f\u00d7", p$npv / p$total_cost) else "\u2013",
+        if (p$total_cost > 0 && isTRUE(attr(u, "any"))) tags$span(class = "fig-r", sprintf("P90 %.1f\u00d7 \u00b7 P10 %.1f\u00d7 \u00b7 expected %.1f\u00d7",
+          u$npv_p90 / p$total_cost, u$npv_p10 / p$total_cost, u$npv_mean / p$total_cost)) else "NPV per $ invested (nominal)",
+        if (!is.null(compare) && p$total_cost > 0 && compare$total_cost > 0) delta(p$npv / p$total_cost, compare$npv / compare$total_cost,
+          fmt = function(v) sprintf("%.1f\u00d7", v))),
+    local({
+      pb <- function(cum) payback_years(cum, 0)
+      yrs <- function(v) if (is.na(v)) "beyond horizon" else sprintf("%.1f yr", v)
+      b <- pb(p$cum_disc)
+      fig("Payback", if (is.na(b)) "\u2013" else sprintf("%.1f yr", b),
+        tagList(if (is.na(b)) "not within the horizon" else paste("discounted \u00b7", q_of(model$start + b)),
+          if (isTRUE(attr(u, "any"))) { cu <- cum_uncertainty(data, model)
+            tags$span(class = "fig-r", sprintf("P90 %s \u00b7 P10 %s", yrs(pb(cu$p90)), yrs(pb(cu$p10)))) }),
+        if (!is.null(compare) && !is.na(b) && !is.na(pb(compare$cum_disc))) {
+          d <- b - pb(compare$cum_disc)
+          if (abs(d) >= 0.05) tags$span(class = paste("fig-d", if (d < 0) "pos" else "neg"), sprintf("%+.1f yr", d)) })
+    }),
     fig("All milestones ready", q_of(p$last_ready),
         if (n_late) tags$span(class = "neg", sprintf("%d late", n_late)) else if (is.na(p$last_ready)) "no milestone in scope" else "all on time",
         if (!is.null(compare) && !is.na(p$last_ready) && !is.na(compare$last_ready) && abs(p$last_ready - compare$last_ready) > 0.01)
@@ -51,12 +68,12 @@ nice_ticks <- function(a, b, n = 4) {
 #' Cumulative discounted net value (ends at the NPV), scenario vs base, with
 #' annual value and cost (nominal, as in the budget) and, dotted, the
 #' scenario's cumulative nominal net value for reference
-cash_chart <- function(p, b, W = 760, H = 260) {
+cash_chart <- function(p, b, W = 760, H = 260, range = NULL) {
   yrs <- p$years
-  L <- 52; R <- 70; T <- 18; B <- 28
+  L <- 52; R <- if (is.null(range)) 70 else 96; T <- 18; B <- 28
   cd <- if (is.null(p$cum_disc)) p$cum_net else p$cum_disc
   bd <- if (is.null(b$cum_disc)) b$cum_net else b$cum_disc
-  lo <- min(0, -p$cost, p$cum_net, cd, bd); hi <- max(0, p$value, p$cum_net, cd, bd)
+  lo <- min(0, -p$cost, p$cum_net, cd, bd, range$p90); hi <- max(0, p$value, p$cum_net, cd, bd, range$p10)
   if (hi - lo < 1e-9) hi <- lo + 10                         # nothing in scope: a flat zero line
   pad <- (hi - lo) * 0.06; lo <- lo - pad; hi <- hi + pad
   sx <- function(i) L + (i - 0.5) / length(yrs) * (W - L - R)
@@ -76,6 +93,9 @@ cash_chart <- function(p, b, W = 760, H = 260) {
     paste0(ifelse(seq_along(v) == 1, "M", "L"), sprintf("%.1f,%.1f", sx(seq_along(v)), sy(v)), collapse = ""))
   n <- length(yrs)
   near <- function(a, c) abs(a - c) < (hi - lo) * 0.05
+  if (!is.null(range)) o <- c(o, line(range$p90, "ch-rng"), line(range$p10, "ch-rng"),
+    sprintf('<text class="ch-lab rng" x="%.1f" y="%.1f">P10 %s</text><text class="ch-lab rng" x="%.1f" y="%.1f">P90 %s</text>',
+            sx(n) + 8, sy(range$p10[n]) + 4, fmt_musd(range$p10[n], 0), sx(n) + 8, sy(range$p90[n]) + 4, fmt_musd(range$p90[n], 0)))
   o <- c(o, line(p$cum_net, "ch-nom"), line(bd, "ch-base"), line(cd, "ch-line"),
          sprintf('<circle class="ch-end" cx="%.1f" cy="%.1f" r="3.5"/><text class="ch-lab" x="%.1f" y="%.1f">%s</text>',
                  sx(n), sy(cd[n]), sx(n) + 8, sy(cd[n]) + 4, fmt_musd(cd[n], 0)),

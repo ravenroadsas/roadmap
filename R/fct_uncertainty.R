@@ -75,3 +75,37 @@ model_uncertainty <- function(data, model) {
   attr(out, "any") <- up$any
   out
 }
+
+#' Cumulative discounted net cash flow per year with its P90 / P10
+#'
+#' For each year t the cumulative NPV to the end of t has the same structure
+#' as the total (npv_range() on the cash flows up to t), so the P90 and P10
+#' lines end at the NPV's P90 and P10.
+#' @return data frame year, cum (point), mean, p90, p10.
+cum_uncertainty <- function(data, model) {
+  up <- uncertainty_params(data$metric, model$cfg)
+  p <- portfolio(model)
+  yrs <- model$years
+  fut <- model$discount * (yrs >= (model$valuation_year %||% model$start))
+  ids <- data$metric$id
+  V <- model$value[ids, , drop = FALSE] * rep(fut, each = length(ids))     # metric x year, discounted future value
+  C <- colSums(model$cost) * fut
+  cumV <- t(apply(V, 1, cumsum)); if (length(yrs) == 1) cumV <- t(cumV)
+  G <- max(1, up$n_groups)
+  S <- matrix(0, length(yrs), G)
+  for (i in seq_along(ids)) S[, up$group[i]] <- S[, up$group[i]] + cumV[i, ] * up$sd[i]
+  r <- npv_range(p$cum_disc, as.vector(colSums(cumV * up$shift)), S, cumsum(C), up)
+  data.frame(year = yrs, cum = p$cum_disc, mean = r$npv_mean, p90 = r$npv_p90, p10 = r$npv_p10)
+}
+
+#' Discounted payback: years from the start of the cash flows until the
+#' cumulative discounted net turns positive for good (linear within the year,
+#' year-end convention). NA when it does not within the horizon.
+payback_years <- function(cum, start = 0) {
+  n <- length(cum)
+  if (!n || cum[n] <= 0) return(NA_real_)
+  neg <- which(cum <= 0)
+  if (!length(neg)) return(start + 0)
+  k <- max(neg)                                    # last year still under water
+  start + k + (-cum[k]) / (cum[k + 1] - cum[k])
+}

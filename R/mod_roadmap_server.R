@@ -21,17 +21,6 @@ mod_roadmap_server <- function(id, data, graph, scenario) {
         as.character(jsonlite::toJSON(p, dataframe = "rows", auto_unbox = TRUE, digits = 4)))
     })
 
-    # acceleration curve: computed only while its view is open (one solve per quarter)
-    curve <- reactive({
-      sc <- scenario()
-      acceleration_curve(dd(), graph, sc$cfg, sc$base, sc$targets, scope(), r_max = sc$r_max %||% 5)
-    })
-    observe({
-      shiny::req(identical(input$view, "accel"))
-      session$sendCustomMessage("roadmap-accel",
-        as.character(jsonlite::toJSON(accel_payload(curve()), dataframe = "rows", auto_unbox = TRUE, digits = 4, null = "null")))
-    })
-
     output$headline <- shiny::renderUI({
       n <- length(scope())
       chg <- sum(scenario()$targets != data$process$target_level)

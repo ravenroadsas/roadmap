@@ -283,9 +283,10 @@ function renderValue(){
 // cost of bringing the delivery of everything in scope forward, one quarter at a time
 // (curve from R: acceleration_curve(); computed on demand, message "roadmap-accel")
 function renderAccel(){
-  const box=q('.rm-viz'),A=S.acc,W=Math.max(720,box.parentElement.clientWidth);
-  if(!A){box.innerHTML='<p class="hint">Calculating the cost of each quarter of acceleration…</p>';q('.rm-legend').innerHTML='';return}
-  if(A.plan==null||!A.steps.length){box.innerHTML='<p class="hint">No milestone in scope.</p>';q('.rm-legend').innerHTML='';return}
+  const r=document.querySelector('.ac-root');if(!r)return;
+  const box=r.querySelector('.ac-viz'),leg=r.querySelector('.ac-legend'),A=S.acc,W=Math.max(720,box.parentElement.clientWidth);
+  if(!A){box.innerHTML='<p class="hint">Calculating the cost of each quarter of acceleration…</p>';leg.innerHTML='';return}
+  if(A.plan==null||!A.steps.length){box.innerHTML='<p class="hint">No milestone in scope.</p>';leg.innerHTML='';return}
   const st=A.steps,lim=A.limit,K=lim?lim.k:st[st.length-1].k,n=K+1,L=56,Rm=24,H=320,T=26,B=46,cw=(W-L-Rm)/n;
   st.forEach((s,i)=>{s.dnpv=i?s.npv-st[i-1].npv:0});            // NPV gained by this quarter (net of its cost)
   const best=st.reduce((a,s)=>s.npv>a.npv+1e-9?s:a,st[0]);
@@ -321,12 +322,15 @@ function renderAccel(){
     `<div class="d-keys"><span class="d-key"><i class="a-k"></i>additional investment for this quarter (capex + people)</span><span class="d-key"><i class="a-k npv"></i>NPV vs plan, cumulative (net of all costs, discounted): the highest point is the optimum</span></div>`+
     `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Additional investment and NPV gained per quarter of acceleration">${o}</svg>`+
     (lim?'':`<p class="hint">Every step up to ${K} quarters earlier is reachable at ×${A.r_max}; the curve stops there.</p>`)+`<div class="d-h"><span>Quarter by quarter</span><span class="hint">enablers that start earlier / get more resources</span></div><table class="tt d-tbl a-tbl"><thead><tr><th>Delivery</th><th>By</th><th class="r">This quarter</th><th class="r">Total extra</th><th class="r">Opex earlier</th><th class="r">NPV this quarter</th><th class="r">NPV vs plan</th><th class="r" title="enablers that start earlier">Earlier</th><th class="r" title="enablers with more resources">Resourced</th></tr></thead><tbody>${tr}</tbody></table></div>`;
-  q('.rm-legend').innerHTML='<span>For each quarter earlier, the cheapest way to have every milestone in scope ready by then: '+(A.free?'start enablers earlier first (free), then ':'enablers start earlier only when what they need finishes earlier (the plan\'s start dates reflect capacity); ')+'the least extra resources, up to the resource-multiplier maximum; shortening an enabler to a share c of its duration multiplies the cost of that part by c^(−1/scalability) (half the time: ×4 at 0.5); no enabler can be made more than '+Math.round(100*(A.cmax??0.25))+'% shorter than its plan, and extra people are partners at the partner premium who arrive '+(A.mob??0.25)+' years after the valuation date · investment = capex + people against the plan, before discounting · NPV vs plan = total NPV change against the plan, net of all costs, same horizon and discounting; the optimum (highest point) is circled; NPV this quarter in the table = the step from the quarter before · follows the scenario levers, maturity targets and the scope; the scenario\'s own acceleration setting is not applied</span>'}
+  leg.innerHTML='<span>For each quarter earlier, the cheapest way to have every milestone in scope ready by then: '+(A.free?'start enablers earlier first (free), then ':'enablers start earlier only when what they need finishes earlier (the plan\'s start dates reflect capacity); ')+'the least extra resources, up to the resource-multiplier maximum; shortening an enabler to a share c of its duration multiplies the cost of that part by c^(−1/scalability) (half the time: ×4 at 0.5); no enabler can be made more than '+Math.round(100*(A.cmax??0.25))+'% shorter than its plan, and extra people are partners at the partner premium who arrive '+(A.mob??0.25)+' years after the valuation date · investment = capex + people against the plan, before discounting · NPV vs plan = total NPV change against the plan, net of all costs, same horizon and discounting; the optimum (highest point) is circled; NPV this quarter in the table = the step from the quarter before · follows the scenario levers and maturity targets (all processes); the scenario\'s own acceleration setting is not applied</span>'}
 
 function render(){
   if(!S.p||!root())return;const H=highlight();
   root().querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===S.view));
-  ({chrono:renderChrono,chain:renderChain,delivery:renderDelivery,value:renderValue,accel:renderAccel}[S.view]||renderChrono)(H)}
+  const r=root();r.classList.toggle('show-res',S.view==='resources');
+  if(S.view==='resources'){if(window.jQuery)jQuery(r.querySelector('.rm-res')).trigger('shown');return}
+  const vt=r.querySelector('.rm-vt');if(vt)vt.textContent={chrono:'Chronogram',chain:'Value chain',delivery:'Delivery',value:'Value'}[S.view]||'';
+  ({chrono:renderChrono,chain:renderChain,delivery:renderDelivery,value:renderValue}[S.view]||renderChrono)(H)}
 
 function setSel(sel){
   S.sel=sel;render();
@@ -348,14 +352,14 @@ document.addEventListener('click',ev=>{
     if(window.Shiny&&S.p)Shiny.setInputValue(S.p.ns+'view',S.view);return}
   if(t.classList.contains('rm-clear'))setSel(null)});
 
-if(window.Shiny)Shiny.addCustomMessageHandler('roadmap-accel',msg=>{
-  S.acc=typeof msg==='string'?JSON.parse(msg):msg;if(S.view==='accel')render()});
+if(window.Shiny)Shiny.addCustomMessageHandler('accel-data',msg=>{
+  S.acc=typeof msg==='string'?JSON.parse(msg):msg;renderAccel()});
 
 let tip;document.addEventListener('mousemove',ev=>{
   if(!tip){tip=document.createElement('div');tip.id='tip';tip.hidden=true;document.body.appendChild(tip)}
-  const t=ev.target.closest&&ev.target.closest('[data-tip]');if(!t||!t.closest('.rm-root,.fr-root,.rs-root')){tip.hidden=true;return}
+  const t=ev.target.closest&&ev.target.closest('[data-tip]');if(!t||!t.closest('.rm-root,.fr-root,.rs-root,.ac-root')){tip.hidden=true;return}
   tip.innerHTML=t.dataset.tip;tip.hidden=false;const w=tip.offsetWidth,h=tip.offsetHeight;
   tip.style.left=Math.min(ev.clientX+14,innerWidth-w-8)+'px';tip.style.top=Math.min(ev.clientY+14,innerHeight-h-8)+'px'});
-let rz;window.addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(render,120)});
-$(document).on('shown.bs.tab shown',()=>setTimeout(render,0));
+let rz;window.addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{render();renderAccel()},120)});
+$(document).on('shown.bs.tab',()=>setTimeout(()=>{render();renderAccel()},0));
 })();

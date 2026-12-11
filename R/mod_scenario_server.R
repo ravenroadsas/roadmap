@@ -61,10 +61,15 @@ mod_scenario_server <- function(id, data, graph, cfg_table, apply = NULL) {
 
     output$headline <- shiny::renderUI({
       n <- sum(targets() != p$target_level)
-      headline(data, model(), compare = portfolio(base_model()),
+      headline(scenario()$data %||% data, model(), compare = portfolio(base_model()),
                note = paste0("Change vs base", if (n) sprintf(" \u00b7 %d maturity target%s changed", n, if (n > 1) "s" else "")))
     })
-    output$chart <- shiny::renderUI(cash_chart(portfolio(model()), portfolio(base_model())))
+    output$chart <- shiny::renderUI({
+      m <- model()
+      rng <- if (!identical(input$show_range, FALSE) && isTRUE(attr(model_uncertainty(scenario()$data %||% data, m), "any")))
+        cum_uncertainty(scenario()$data %||% data, m)
+      cash_chart(portfolio(m), portfolio(base_model()), range = rng)
+    })
     output$export <- shiny::downloadHandler(
       filename = function() sprintf("roadmap_cashflow_%s.xlsx", format(Sys.time(), "%Y%m%d_%H%M")),
       content = function(file) {

@@ -58,3 +58,9 @@ test_that("the frontier carries the range and a risk frontier", {
   pts <- fr$points[fr$frontier_risk, ]
   expect_true(all(diff(pts$risk) >= 0) && all(diff(pts$npv_mean) > 0))
 })
+
+test_that("payback_years interpolates the zero crossing", {
+  expect_equal(payback_years(c(-10, -5, 5, 10)), 2.5)
+  expect_equal(payback_years(c(1, 2)), 0)
+  expect_true(is.na(payback_years(c(-3, -1))))
+})

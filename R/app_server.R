@@ -7,7 +7,9 @@ app_server <- function(input, output, session) {
   mod_roadmap_server("roadmap", ctx$data, ctx$graph, scenario)
   mod_resources_server("resources", ctx$data, ctx$graph, scenario)
   mod_frontier_server("frontier", ctx$data, ctx$graph, scenario, apply,
-                      goto = function(tab) shiny::updateTabsetPanel(session, "view", selected = tab))
+                      goto = function(tab) shiny::updateTabsetPanel(session, "scn_view", selected = "cashflow"))
+  mod_accel_server("accel", ctx$data, ctx$graph, scenario,
+                   active = reactive(identical(input$view, "scenario") && identical(input$scn_view, "accel")))
   mod_model_server("model", ctx$data, ctx$cfg)
 }
 

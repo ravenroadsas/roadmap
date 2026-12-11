@@ -35,7 +35,7 @@ code{font-family:var(--mono);font-size:11.5px;background:none;color:var(--ink2);
 .nav>li>a:hover{color:var(--ink)}
 
 /* headline figures */
-.figs{display:flex;gap:56px;align-items:flex-end;flex-wrap:wrap;margin:6px 0 26px}
+.figs{display:flex;gap:18px 44px;align-items:flex-end;flex-wrap:wrap;margin:6px 0 26px}
 .fig-l{font-size:12px;color:var(--muted)}
 .fig-v{font:300 34px/1.1 var(--sans);letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin:4px 0 2px;display:flex;align-items:baseline;gap:10px}
 .fig-s{font-size:12px;color:var(--faint)}
@@ -368,3 +368,20 @@ i.c-mat.l1{background:var(--m1)} i.c-mat.l2{background:var(--m2)} i.c-mat.l3{bac
 .fr-ratio{stroke:var(--ink2);stroke-width:1;stroke-dasharray:2 4;opacity:.6} .fr-ratio.one{stroke-dasharray:6 4;opacity:.8}
 .fr-rlab{font:600 10.5px var(--mono);fill:var(--ink2);paint-order:stroke;stroke:var(--bg);stroke-width:3px}
 .fr-pair .pane-h{white-space:nowrap;overflow:hidden}
+
+/* cash chart: P90 / P10 */
+.ch-rng{fill:none;stroke:var(--neg);stroke-width:1.4;stroke-dasharray:5 3}
+.ch-lab.rng{fill:var(--neg);font-weight:500}
+.ch-tog{margin-left:auto;white-space:nowrap} .ch-tog .form-group{margin:0} .ch-tog .checkbox{margin:0}
+.ch-tog label{font-size:12px;color:var(--neg);font-weight:500;cursor:pointer}
+
+/* second-level tabs: Scenario (Cashflow | Frontier | Acceleration) and Roadmap (views | Resources) */
+.subtabs>.tabbable>.nav-tabs,.subtabs>.nav-tabs{gap:22px;margin:-10px 0 20px;border-bottom:0}
+.subtabs .nav-tabs>li>a{padding:6px 0 7px;font-size:12.5px}
+.rm-subnav{display:flex;gap:22px;margin:-10px 0 20px}
+.rm-subnav .vw{margin:0;padding:6px 0 7px;font-size:12.5px}
+.rm-res{display:none}
+.rm-root.show-res .rm-res{display:block}
+.rm-root.show-res .layout,.rm-root.show-res .rm-headline{display:none}
+.rm-vt{font-weight:600;color:var(--ink2)}
+.ac-note{margin:-6px 0 14px}

@@ -1,6 +1,8 @@
-#' Application UI: four views, in the order a scenario is built.
-#' Scenario (maturity targets and levers), Frontier (which targets are worth
-#' pursuing), Roadmap (what, when, for what value, for the scenario), Method.
+#' Application UI: three views.
+#' Scenario: Cashflow (maturity targets, levers, cash flow), Frontier (which
+#' targets are worth pursuing), Acceleration (what each quarter earlier costs).
+#' Roadmap: chronogram, value chain, delivery, value and resources of the
+#' scenario. Method.
 app_ui <- function(request) {
   ctx <- app_context()
   shiny::fluidPage(
@@ -16,10 +18,12 @@ app_ui <- function(request) {
                tags$span(class = "brand-y", "2026 \u2013 2029")),
       tags$span(class = "user", shiny::textOutput("user", inline = TRUE))),
     shiny::tabsetPanel(id = "view", type = "tabs",
-      shiny::tabPanel("Scenario", value = "scenario", mod_scenario_ui("scenario", ctx$cfg, ctx$data)),
-      shiny::tabPanel("Frontier", value = "frontier", mod_frontier_ui("frontier")),
-      shiny::tabPanel("Roadmap", value = "roadmap", mod_roadmap_ui("roadmap", ctx$data)),
-      shiny::tabPanel("Resources", value = "resources", mod_resources_ui("resources")),
+      shiny::tabPanel("Scenario", value = "scenario", tags$div(class = "subtabs",
+        shiny::tabsetPanel(id = "scn_view", type = "tabs",
+          shiny::tabPanel("Cashflow", value = "cashflow", mod_scenario_ui("scenario", ctx$cfg, ctx$data)),
+          shiny::tabPanel("Frontier", value = "frontier", mod_frontier_ui("frontier")),
+          shiny::tabPanel("Acceleration", value = "accel", mod_accel_ui("accel"))))),
+      shiny::tabPanel("Roadmap", value = "roadmap", mod_roadmap_ui("roadmap", ctx$data, mod_resources_ui("resources"))),
       shiny::tabPanel("Method", value = "model", mod_model_ui("model")))
   )
 }
